@@ -34,7 +34,7 @@ export async function testDocumentSort({ page, poll, shelfPath, workspace }) {
   const group = page.locator('.docshelf-project').filter({ has: page.locator(`.docshelf-project-toggle[data-project="${project}"]`) });
   const items = group.locator(':scope > .docshelf-project-items');
   const names = parent => parent.locator(':scope > .docshelf-item .docshelf-item-title').allTextContents();
-  const row = name => group.getByRole('button', { name, exact: true });
+  const row = name => group.locator(`.docshelf-item[data-route="sort/${path.parse(name).name}.html"]`);
   const orderIs = async (wanted) => (await names(items)).join(',') === wanted.join(',');
   const shortcuts = () => page.locator('.docshelf-pinned .docshelf-item-title').allTextContents();
   const manual = ['e-tie.md', 'a-missing.md', 'b-remote.md', 'c-old.md', 'd-tie.md', 'z-new.html'];
@@ -52,6 +52,7 @@ export async function testDocumentSort({ page, poll, shelfPath, workspace }) {
   const pin = async name => {
     await row(name).press('Shift+F10');
     await page.getByText('Pin document', { exact: true }).click();
+    await poll(async () => (await shortcuts()).includes(name), 'The pinned shortcut did not appear.');
   };
   const pick = async (key, value) => {
     await sort.press(key);
@@ -61,8 +62,13 @@ export async function testDocumentSort({ page, poll, shelfPath, workspace }) {
   try {
     previousState = await shelfViewState();
     await writeFile(shelfPath, fixtureShelf);
-    await page.evaluate(() => app.plugins.getPlugin('docshelf').refresh());
-    await poll(() => row('e-tie.md').isVisible(), 'The sort fixtures did not load.');
+    const refreshed = await page.evaluate(async route => {
+      const plugin = app.plugins.getPlugin('docshelf');
+      await plugin.refresh();
+      return { error: plugin.error, registered: plugin.catalog.artifacts.some(item => item.route === route) };
+    }, 'sort/e-tie.html');
+    assert.equal(refreshed.registered, true, refreshed.error || 'The catalog did not include the sort fixtures.');
+    await poll(() => row('e-tie.md').isVisible(), 'The sort fixture was registered but not visible.');
     assert.equal(await sort.inputValue(), 'manual');
     assert.deepEqual(await names(items), ['a-missing.md', 'b-remote.md', 'c-old.md', 'd-tie.md', 'e-tie.md', 'z-new.html']);
 
