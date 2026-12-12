@@ -10,6 +10,51 @@ export const HTML_EDIT_TARGET = 'data-docshelf-edit-text';
 export interface HtmlTextTarget { start: number; end: number; text: string }
 export interface HtmlTextPreview { source: string; markup: string; targets: HtmlTextTarget[] }
 
+interface DraftEdit { start: number; end: number; original: string; value: string }
+
+export function encodeHtmlDraft(preview: HtmlTextPreview, changes: ReadonlyMap<number, string>): string {
+  const edits: DraftEdit[] = [...changes].map(([index, value]) => {
+    const { start, end } = preview.targets[index];
+    return { start, end, original: preview.source.slice(start, end), value };
+  });
+  return JSON.stringify({ version: 1, edits });
+}
+
+function parseDraft(text: string): unknown {
+  try { return JSON.parse(text); } catch { return undefined; }
+}
+
+/** Restore only against a verified baseline. Ordinals belong to the preview, not recovery. */
+export function restoreHtmlDraft(preview: HtmlTextPreview, text: string): Map<number, string> | null {
+  const payload = parseDraft(text) as { version?: unknown; edits?: unknown } | null | undefined;
+  if (payload?.version !== 1 || !Array.isArray(payload.edits)) return null;
+  const positions = new Map<string, number>();
+  for (const [index, { start, end }] of preview.targets.entries()) {
+    const key = `${start}:${end}`;
+    positions.set(key, positions.has(key) ? -1 : index);
+  }
+  const changes = new Map<number, string>();
+  for (const edit of payload.edits as (Partial<DraftEdit> | null)[]) {
+    if (!edit || !Number.isSafeInteger(edit.start) || !Number.isSafeInteger(edit.end)
+        || typeof edit.original !== 'string' || typeof edit.value !== 'string') return null;
+    const index = positions.get(`${edit.start}:${edit.end}`);
+    if (index === undefined || index < 0 || changes.has(index)) return null;
+    const { start, end } = preview.targets[index];
+    if (edit.original !== preview.source.slice(start, end)) return null;
+    changes.set(index, edit.value);
+  }
+  return changes;
+}
+
+/** Legacy and unmatched drafts are text only. Keep the full payload if it cannot be decoded. */
+export function copyHtmlDraft(text: string): string {
+  const payload = parseDraft(text) as { edits?: unknown } | null | undefined;
+  const values = Array.isArray(payload)
+    ? payload.map((entry: unknown) => Array.isArray(entry) ? (entry as unknown[])[1] : undefined)
+    : Array.isArray(payload?.edits) ? payload.edits.map((edit: { value?: unknown } | null) => edit?.value) : null;
+  return values && values.every((value: unknown) => typeof value === 'string') ? values.join('\n\n') : text;
+}
+
 function escapeText(text: string): string {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }

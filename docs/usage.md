@@ -49,11 +49,7 @@ The watcher rebuilds when registrations or source documents change. In
 `npm run dev`, restart after shelf changes. Choose the document in the sidebar
 or search for a word in its contents.
 
-Obsidian can use the same shelf, but its editor saves local Markdown edits to
-the original. Its optional `assets` array does not publish neighboring files
-in the web app. Public GitHub shelf registrations and absolute source paths
-are Obsidian-only; keep them out of a shared shelf. See
-[shared setup and differences](https://github.com/oliver-im/docshelf/blob/main/docs/unification.md).
+Obsidian can use the same shelf, but it can save local Markdown and explicit HTML wording edits to the originals. Its optional `assets` array does not publish neighboring files in the web app. Public GitHub shelf registrations and absolute source paths are Obsidian-only; keep them out of a shared shelf. See [shared setup and differences](https://github.com/oliver-im/docshelf/blob/main/docs/unification.md).
 
 ## Pinned documents and folders
 

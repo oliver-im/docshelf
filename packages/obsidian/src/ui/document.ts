@@ -1,4 +1,4 @@
-import { ItemView, Menu, Notice, setIcon, setTooltip, type WorkspaceLeaf, type ViewStateResult } from 'obsidian';
+import { ItemView, Menu, Notice, setIcon, setTooltip, type App, type WorkspaceLeaf, type ViewStateResult } from 'obsidian';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import type DocShelfPlugin from '../main';
@@ -37,6 +37,7 @@ export class DocumentView extends ItemView {
   private revealAction?: HTMLElement;
   private editAction?: HTMLElement;
   private textEditor?: HtmlTextEditor;
+  private historyCheckpointed = false;
   private referenceMenu: Menu | null = null;
   // A local report's text selection, which the header copy actions cite.
   private reportWebview: Webview | null = null;
@@ -70,8 +71,12 @@ export class DocumentView extends ItemView {
   async setState(value: unknown, result: ViewStateResult): Promise<void> {
     const state = (value || {}) as DocumentState;
     const route = typeof state.route === 'string' ? state.route : '';
-    if (this.textEditor) this.closeTextEditor();
     const query = typeof state.query === 'string' ? state.query : '';
+    if (this.textEditor) {
+      if (route === this.route && query === this.query) return;
+      if (!this.historyCheckpointed && !this.textEditor.preserve()) return;
+      this.closeTextEditor();
+    }
     // Obsidian records view-type changes itself; same-view document changes
     // must opt in. Report queries can select another session of the same file.
     // Reloads, modes and source selections do not create history entries.
@@ -87,6 +92,7 @@ export class DocumentView extends ItemView {
 
   async onOpen(): Promise<void> {
     this.closed = false;
+    this.guardEditorNavigation();
     this.contentEl.addClass('docshelf-document');
     // Match the native Markdown view's actions and order so shared actions keep
     // their header positions across document types; later ones sit further left.
@@ -102,10 +108,63 @@ export class DocumentView extends ItemView {
       if (!this.textEditor && !this.plugin.loading && this.lastRevision !== this.plugin.documentRevision(this.route)) void this.loadDocument();
     });
   }
-  async onClose(): Promise<void> { this.closed = true; this.generation++; this.unsubscribe?.(); this.clearContent(); }
+  async onClose(): Promise<void> {
+    this.closed = true;
+    this.generation++;
+    this.unsubscribe?.();
+    this.closeTextEditor(true);
+    this.clearContent();
+  }
+
+  private guardEditorNavigation(): void {
+    const leaf = this.leaf;
+    // A different view type closes this editor before setState runs.
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- Retain the exact host method for restoration.
+    const originalSetState = leaf.setViewState;
+    const setState: typeof leaf.setViewState = async (state, ephemeral) => {
+      if (leaf.view === this && state.type !== DOCUMENT_VIEW && !this.historyCheckpointed && !this.prepareEditorNavigation()) return;
+      await originalSetState.call(leaf, state, ephemeral);
+    };
+    leaf.setViewState = setState;
+    this.register(() => { if (leaf.setViewState === setState) leaf.setViewState = originalSetState; });
+
+    // The host moves the Back/Forward stacks before calling setViewState.
+    // Guard this leaf's history entry point, without changing either stack.
+    const history = (leaf as WorkspaceLeaf & { history?: { go(steps: number): Promise<void> } }).history;
+    if (typeof history?.go === 'function') {
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- Retain the exact host method for restoration.
+      const originalGo = history.go;
+      const go = async (steps: number) => {
+        if (leaf.view !== this || !this.textEditor) return originalGo.call(history, steps);
+        if (!this.prepareEditorNavigation()) return;
+        this.historyCheckpointed = true;
+        // Obsidian calls setViewState synchronously before awaiting it.
+        try { return originalGo.call(history, steps); } finally { this.historyCheckpointed = false; }
+      };
+      history.go = go;
+      this.register(() => { if (history.go === go) history.go = originalGo; });
+    }
+
+    // Protect ordinary tab closes. On plugin disable the host unregisters our
+    // view first. Let teardown proceed and make a last checkpoint in onClose.
+    const registry = (this.app as App & { viewRegistry?: { getViewCreatorByType?(type: string): unknown } }).viewRegistry;
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- Retain the exact host method for restoration.
+    const originalDetach = leaf.detach;
+    const detach = () => {
+      if (leaf.view === this && registry?.getViewCreatorByType?.(DOCUMENT_VIEW) && !this.prepareEditorNavigation()) return;
+      originalDetach.call(leaf);
+    };
+    leaf.detach = detach;
+    this.register(() => { if (leaf.detach === detach) leaf.detach = originalDetach; });
+  }
+
+  private prepareEditorNavigation(): boolean {
+    if (!this.textEditor || this.textEditor.preserve()) return true;
+    new Notice('The HTML editor is still open. Finish composing or verify the draft before leaving.');
+    return false;
+  }
 
   private clearContent(): void {
-    this.closeTextEditor();
     this.resetReportState();
     this.reportPointer = null;
     this.reportWebview = null;
@@ -131,6 +190,7 @@ export class DocumentView extends ItemView {
   }
 
   async loadDocument(): Promise<void> {
+    if (this.textEditor) return;
     const generation = ++this.generation;
     await this.plugin.ready;
     if (this.closed || generation !== this.generation) return;
@@ -214,8 +274,8 @@ export class DocumentView extends ItemView {
     if (rangeError) this.showProblem(rangeError);
   }
 
-  private closeTextEditor(): void {
-    this.textEditor?.dispose();
+  private closeTextEditor(forced = false): void {
+    this.textEditor?.dispose(forced);
     this.textEditor = undefined;
   }
 
@@ -241,7 +301,7 @@ export class DocumentView extends ItemView {
   }
 
   private setMode(mode: 'reading' | 'source'): void {
-    if (!this.artifact) return;
+    if (!this.artifact || this.textEditor) return;
     this.mode = mode;
     if (mode === 'reading' && this.artifact.kind === 'html') this.range = null;
     if (mode === 'source' && this.reportSelection) this.range = this.reportSelection.range;

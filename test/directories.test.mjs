@@ -360,6 +360,25 @@ test('native saves follow the current shelf when an explicit route or a folder s
   assert.throws(() => assertRegisteredSource(f.shelfPath, nested, f.roots), /no longer included/);
 });
 
+test('live registration checks reject removed HTML, folder exclusions, and invalid shelf contents', async t => {
+  const f = await fixture(t);
+  await writeFile(path.join(f.base, 'report.html'), '<p>Explicit report</p>');
+  await writeFile(path.join(f.base, 'docs/report.html'), '<p>Folder report</p>');
+  f.config.artifacts.push({ source: 'report.html', route: 'report.html', title: 'Report', project: 'Reports' });
+  const opened = (await expandShelf(f.config, f.base, f.roots)).artifacts.map(entry => ({ ...entry, sourcePath: path.resolve(f.base, entry.source) }));
+  const explicit = opened.find(entry => entry.source === 'report.html');
+  const discovered = opened.find(entry => entry.source === 'docs/report.html');
+  await writeFile(f.shelfPath, JSON.stringify(f.config));
+  for (const artifact of [explicit, discovered]) assert.doesNotThrow(() => assertRegisteredSource(f.shelfPath, artifact, f.roots));
+  await writeFile(f.shelfPath, JSON.stringify({ ...f.config, artifacts: [], directories: [{ ...f.config.directories[0], exclude: ['./report.html'] }] }));
+  assert.throws(() => assertRegisteredSource(f.shelfPath, explicit, f.roots), { message: 'This source is no longer registered.' });
+  assert.throws(() => assertRegisteredSource(f.shelfPath, discovered, f.roots), /no longer included/);
+  await writeFile(f.shelfPath, '{ invalid JSON');
+  assert.throws(() => assertRegisteredSource(f.shelfPath, explicit, f.roots), /Shelf is not valid JSON/);
+  await writeFile(f.shelfPath, JSON.stringify({ ...f.config, artifacts: [...f.config.artifacts, { ...f.config.artifacts[0], source: 'docs/report.html' }] }));
+  assert.throws(() => assertRegisteredSource(f.shelfPath, explicit, f.roots), /Duplicate route/);
+});
+
 test('removing a project drops its folders and documents while other projects keep theirs', async t => {
   const f = await fixture(t);
   for (const file of ['loose.md', 'other.md', 'kept.md']) await writeFile(path.join(f.base, file), `# ${file}\n`);
