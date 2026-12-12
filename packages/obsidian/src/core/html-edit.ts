@@ -1,4 +1,5 @@
 import { parse, type DefaultTreeAdapterTypes as Tree } from 'parse5';
+import { DecodingMode, EntityDecoder, htmlDecodeTree } from 'entities/decode';
 import { MAX_DOCUMENT_BYTES } from './types';
 
 const blocks = new Set('h1 h2 h3 h4 h5 h6 p figcaption caption'.split(' '));
@@ -80,6 +81,50 @@ function validSourceSpans(source: string, spans: readonly SourceSpan[]): boolean
   return true;
 }
 
+/** Locate raw boundaries using the same character-reference decoder as parse5. */
+function mixedWording(raw: string, decoded: string) {
+  let entity = '';
+  const decoder = new EntityDecoder(htmlDecodeTree, cp => { entity += String.fromCodePoint(cp); });
+  let sourceStart = -1, sourceEnd = -1, textStart = 0, textEnd = 0, textOffset = 0;
+  let openLeadingEntity = false;
+  for (let i = 0; i < raw.length;) {
+    let next = i + 1;
+    let value = raw[i];
+    let openEntity = false;
+    if (value === '&') {
+      entity = '';
+      decoder.startEntity(DecodingMode.Legacy);
+      let consumed = decoder.write(raw, i + 1);
+      if (consumed < 0) consumed = decoder.end();
+      if (consumed > 0 && entity) {
+        next = i + consumed;
+        value = entity;
+        openEntity = raw[next - 1] !== ';';
+      }
+    } else if (value === '\r') {
+      if (raw[next] === '\n') next++;
+      value = '\n';
+    }
+    if (!decoded.startsWith(value, textOffset)) return;
+    if (/^\s+$/.test(value)) {
+      if (sourceStart < 0) openLeadingEntity = openEntity;
+    } else {
+      // An unterminated prefix reference can absorb characters from a changed run.
+      if (sourceStart < 0) {
+        if (openLeadingEntity) return;
+        sourceStart = i;
+        textStart = textOffset;
+      }
+      sourceEnd = next;
+      textEnd = textOffset + value.length;
+    }
+    textOffset += value.length;
+    i = next;
+  }
+  if (sourceStart < 0 || textOffset !== decoded.length) return;
+  return { sourceStart, sourceEnd, textStart, textEnd };
+}
+
 function suppressWording(node: Tree.Element): boolean {
   return readOnlyTags.has(node.tagName) || node.attrs.some(a =>
     ['aria-live', 'contenteditable', 'hidden', 'inert'].includes(a.name)
@@ -131,22 +176,14 @@ export function htmlTextPreview(bytes: Buffer): HtmlTextPreview {
     const run = wording && rawText(node, wording);
     if (!run) return previewText(node.value);
     const raw = source.slice(run.start, run.end);
-    // Leave source whitespace between mixed runs outside their edit fields.
-    const whitespace = /[\t\n\f\r ]/;
-    let first = 0;
-    let last = raw.length;
-    while (first < last && whitespace.test(raw[first])) first++;
-    while (last > first && whitespace.test(raw[last - 1])) last--;
-    const prefix = raw.slice(0, first);
-    const suffix = raw.slice(last);
-    const before = prefix.replace(/\r\n?/g, '\n');
-    const after = suffix.replace(/\r\n?/g, '\n');
-    if (!run.text.startsWith(before) || !run.text.endsWith(after)) return previewText(node.value);
-    const text = run.text.slice(before.length, run.text.length - after.length);
-    const { start, end } = run;
-    return previewText(before)
-      + '<span' + mark({ start: start + first, end: end - suffix.length, text }) + '>' + previewText(text) + '</span>'
-      + previewText(after);
+    // Boundary whitespace belongs between runs, even when the author used entities.
+    const bounds = mixedWording(raw, run.text);
+    if (!bounds) return previewText(node.value);
+    const { sourceStart, sourceEnd, textStart, textEnd } = bounds;
+    const text = run.text.slice(textStart, textEnd);
+    return previewText(run.text.slice(0, textStart))
+      + '<span' + mark({ start: run.start + sourceStart, end: run.start + sourceEnd, text }) + '>' + previewText(text) + '</span>'
+      + previewText(run.text.slice(textEnd));
   }
   function render(node: Tree.Node, depth: number, allowEdit: boolean, parentWording?: SourceSpan): string {
     if (depth > 100) return '';
@@ -178,7 +215,7 @@ export function htmlTextPreview(bytes: Buffer): HtmlTextPreview {
   const marker = '[' + HTML_EDIT_TARGET + ']';
   const markup = '<!doctype html><html' + (root ? attrs(root) : '') + '><head><meta charset="utf-8">'
     + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">'
-    + styles.join('') + '<style>span' + marker + '{all:unset}' + marker + '{cursor:text;outline:1px dashed #7778;outline-offset:2px}'
+    + styles.join('') + '<style>:where(span)' + marker + '{all:unset}' + marker + '{cursor:text;outline:1px dashed #7778;outline-offset:2px}'
     + marker + ':hover,' + marker + ':focus-visible{outline:2px solid #6975ed}'
     + 'textarea{box-sizing:border-box;width:100%;font:inherit;color:inherit;background:transparent;resize:vertical}'
     + 'span' + marker + ' textarea{width:auto;max-width:100%;vertical-align:middle}</style>'

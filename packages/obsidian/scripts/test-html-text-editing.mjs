@@ -60,7 +60,7 @@ export async function testHtmlTextEditing({ page, poll, workspace, shelfPath, sh
   const wording = async words => { await heading.click(); await field.fill(words); };
   const stored = file => page.evaluate(file => app.plugins.getPlugin('docshelf').htmlRecovery.pending(file, new Set()), file);
   const liveWording = () => poll(() => live.evaluate(async webview => webview.executeJavaScript(
-    'document.querySelector("#generated").textContent ? document.querySelector("#mixed").innerText : null')), 'The live report did not load.');
+    'document.querySelector("#mixed")?.innerText ?? null')), 'The live report did not load.');
   const waitQuery = query => poll(async () => (await state()).query === query && await edit.isVisible(), 'The report session did not open.');
   // Change the shelf and invoke the UI in one renderer turn, before the
   // watcher can publish a new catalog. The cached entry must not authorize it.
@@ -83,6 +83,7 @@ export async function testHtmlTextEditing({ page, poll, workspace, shelfPath, sh
     assert.equal(await live.count(), 0);
     assert.deepEqual(await runs.allTextContents(), ['Start & stay', 'bold', 'inside', 'then', 'read', 'again.']);
     assert.equal(await mixed.innerText(), originalWording);
+    assert.equal(await runs.first().evaluate(el => getComputedStyle(el).outlineStyle), 'dashed');
     assert.equal(await mixed.locator('strong em').evaluate(el => getComputedStyle(el).fontStyle), 'italic');
     assert.equal(await mixed.locator('a').getAttribute('href'), null);
     assert.equal(await mixed.locator('code').innerText(), 'run(<x>)');

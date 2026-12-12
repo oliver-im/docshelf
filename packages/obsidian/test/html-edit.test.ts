@@ -141,3 +141,14 @@ test('guarded HTML write does not overwrite another edit or a same-byte replacem
     assert.equal(readFileSync(file, 'utf8'), '<h2>After</h2>');
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+
+test('mixed fields preserve literal and encoded boundary whitespace with its source spelling', () => {
+  const source = '<p>Hello&nbsp;<strong>&#32;world&ThickSpace;</strong>\u00a0again&#x202F;<em>safe</em></p>'
+    + '<p>&#32Glue<strong>stays</strong></p>';
+  const preview = htmlTextPreview(Buffer.from(source));
+  assert.deepEqual(preview.targets.map(target => target.text), ['Hello', 'world', 'again', 'safe', 'stays']);
+  const edited = replaceHtmlText(preview, new Map([[0, 'Hi'], [1, 'there'], [2, 'today']]));
+  assert.equal(edited.toString(), '<p>Hi&nbsp;<strong>&#32;there&ThickSpace;</strong>\u00a0today&#x202F;<em>safe</em></p>'
+    + '<p>&#32Glue<strong>stays</strong></p>');
+});
