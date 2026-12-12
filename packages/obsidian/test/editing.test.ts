@@ -63,6 +63,19 @@ test('saving rechecks containment and rejects replacement symlink targets', () =
   } finally { f.cleanup(); outside.cleanup(); }
 });
 
+test('a stale editor snapshot rejects a different in-workspace target before decoding it', () => {
+  const f = fixture();
+  try {
+    const expected = readEditableFile(f.source, f.roots).canonicalPath;
+    const replacement = path.join(f.directory, 'replacement.md');
+    writeFileSync(replacement, Buffer.from([0xc3, 0x28]));
+    rmSync(f.source);
+    symlinkSync(replacement, f.source);
+    assert.throws(() => readEditableFile(f.source, f.roots, expected), /target changed/);
+    assert.throws(() => readEditableFile(f.source, f.roots), /encoded data/);
+  } finally { f.cleanup(); }
+});
+
 test('recovery retains original and edited versions independently per pane across restart', () => {
   const f = fixture();
   try {

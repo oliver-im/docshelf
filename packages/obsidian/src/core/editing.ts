@@ -60,8 +60,9 @@ function encodeText(text: string, baseline: Buffer): Buffer {
   return bytes;
 }
 
-export function readEditableFile(file: string, roots: string[]): FileSnapshot {
+export function readEditableFile(file: string, roots: string[], expectedCanonical?: string | null): FileSnapshot {
   const canonicalPath = checkedPath(file, roots);
+  if (expectedCanonical !== undefined && canonicalPath !== expectedCanonical) throw new Error('The source target changed. Reload it before editing.');
   const fd = openSync(canonicalPath, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     checkHandle(fd, file, canonicalPath, roots);

@@ -34,8 +34,7 @@ export class HtmlTextEditor {
     const draft = plugin.htmlRecovery.pending(source, openDrafts);
     let problem = '';
     try {
-      const snapshot = readEditableFile(source, roots);
-      if (snapshot.canonicalPath !== canonicalPath) throw new Error('The source target changed. Reload it before editing.');
+      const snapshot = readEditableFile(source, roots, canonicalPath ?? null);
       this.editable = { snapshot, preview: htmlTextPreview(snapshot.bytes) };
     } catch (error) {
       if (!draft) throw error;
