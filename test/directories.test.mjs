@@ -375,7 +375,9 @@ test('live registration checks reject removed HTML, folder exclusions, and inval
   assert.throws(() => assertRegisteredSource(f.shelfPath, discovered, f.roots), /no longer included/);
   await writeFile(f.shelfPath, '{ invalid JSON');
   assert.throws(() => assertRegisteredSource(f.shelfPath, explicit, f.roots), /Shelf is not valid JSON/);
-  await writeFile(f.shelfPath, JSON.stringify({ ...f.config, artifacts: [...f.config.artifacts, { ...f.config.artifacts[0], source: 'docs/report.html' }] }));
+  await writeFile(f.shelfPath, JSON.stringify({ ...f.config, artifacts: [{ ...explicit, route: ' report.html ', source: ' report.html ' }] }));
+  assert.doesNotThrow(() => assertRegisteredSource(f.shelfPath, explicit, f.roots));
+  await writeFile(f.shelfPath, JSON.stringify({ ...f.config, artifacts: [...f.config.artifacts, { ...explicit, route: ' report.html ', source: 'docs/report.html' }] }));
   assert.throws(() => assertRegisteredSource(f.shelfPath, explicit, f.roots), /Duplicate route/);
 });
 
