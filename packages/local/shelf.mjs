@@ -462,10 +462,10 @@ export function assertRegisteredSource(shelfPath, artifact, roots) {
     config = shelfConfig(parsed);
   } finally { closeSync(handle); }
   const base = path.dirname(shelfPath);
-  const matches = config.artifacts.filter(entry => entry?.route === artifact.route);
+  const matches = config.artifacts.filter(entry => typeof entry?.route === 'string' && entry.route.trim() === artifact.route);
   if (matches.length > 1) throw new Error(`Duplicate route: ${artifact.route}`);
   const [explicit] = matches;
-  if (explicit && path.resolve(base, explicit.source) === artifact.sourcePath) return;
+  if (typeof explicit?.source === 'string' && path.resolve(base, explicit.source.trim()) === artifact.sourcePath) return;
   if (!artifact.directoryId || explicit) throw new Error('This source is no longer registered.');
   const directory = config.directories.find(entry => entry.id === artifact.directoryId);
   if (!directory) throw new Error('This folder is no longer registered.');

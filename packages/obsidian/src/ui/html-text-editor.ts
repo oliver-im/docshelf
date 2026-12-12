@@ -208,7 +208,10 @@ export class HtmlTextEditor {
     // A copy-only draft already exists on disk. Never rewrite it to "keep" it.
     if (!this.copyOnly || !pending) store.record(this.id, source, this.artifact.route, snapshot, text, pending);
     this.persisted = true;
-    if (pending && !store.hasPendingCheckpoint(this.id, source, snapshot, text)) throw new Error('The latest draft could not be verified on disk.');
+    if (pending && !store.hasPendingCheckpoint(this.id, source, snapshot, text)) {
+      store.record(this.id, source, this.artifact.route, snapshot, text, true, { rebuild: true });
+      if (!store.hasPendingCheckpoint(this.id, source, snapshot, text)) throw new Error('The latest draft could not be verified on disk.');
+    }
   }
 
   /** Checkpoint before any transition that can still leave the editor in place. */
