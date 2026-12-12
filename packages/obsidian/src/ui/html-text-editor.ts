@@ -109,7 +109,7 @@ export class HtmlTextEditor {
       if (this.changes.has(index)) element.textContent = this.changes.get(index)!;
       const edit = () => {
         if (element.querySelector('textarea')) return;
-        const field = doc.adoptNode(this.host.win.createEl('textarea'));
+        const field = doc.adoptNode(createEl('textarea'));
         field.rows = Math.max(1, Math.min(7, Math.ceil((this.changes.get(index) ?? target.text).length / 85)));
         field.setAttribute('aria-label', 'Edit wording');
         field.value = this.changes.get(index) ?? target.text;
