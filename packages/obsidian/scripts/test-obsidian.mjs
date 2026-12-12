@@ -6,6 +6,7 @@ import { tmpdir, homedir } from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { unzipSync } from 'fflate';
+import { testHtmlTextEditing } from './test-html-text-editing.mjs';
 import { testNativeEditing } from './test-native-editing.mjs';
 import { testNativeLines } from './test-native-lines.mjs';
 import { testNativeLayout } from './test-native-layout.mjs';
@@ -771,6 +772,7 @@ try {
     }
     return second;
   } });
+  await testHtmlTextEditing({ page, poll, workspace, shelfPath, shelf });
   const origin = await page.evaluate(() => app.plugins.getPlugin('docshelf').server.origin);
   await page.evaluate(() => app.plugins.disablePlugin('docshelf'));
   await poll(async () => { try { await fetch(origin); return false; } catch { return true; } }, 'Loopback listener did not close on unload.');

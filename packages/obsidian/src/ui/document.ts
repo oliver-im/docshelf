@@ -10,6 +10,7 @@ import { sourceLines } from '../core/markdown';
 import { SOURCE_LINES_ATTRIBUTE } from '../core/server';
 import { LineSelection } from './lines';
 import { ReportPointer } from './report-pointer';
+import { HtmlTextEditor } from './html-text-editor';
 import { renderReading } from './render';
 import { webFrame } from 'electron';
 import { session, webContents } from '@electron/remote';
@@ -34,6 +35,8 @@ export class DocumentView extends ItemView {
   private status!: HTMLElement;
   private modeAction?: HTMLElement;
   private revealAction?: HTMLElement;
+  private editAction?: HTMLElement;
+  private textEditor?: HtmlTextEditor;
   private referenceMenu: Menu | null = null;
   // A local report's text selection, which the header copy actions cite.
   private reportWebview: Webview | null = null;
@@ -67,6 +70,7 @@ export class DocumentView extends ItemView {
   async setState(value: unknown, result: ViewStateResult): Promise<void> {
     const state = (value || {}) as DocumentState;
     const route = typeof state.route === 'string' ? state.route : '';
+    if (this.textEditor) this.closeTextEditor();
     const query = typeof state.query === 'string' ? state.query : '';
     // Obsidian records view-type changes itself; same-view document changes
     // must opt in. Report queries can select another session of the same file.
@@ -91,18 +95,21 @@ export class DocumentView extends ItemView {
     this.addAction('quote', 'Copy source reference', () => { void this.copyReference(); });
     this.revealAction = this.addAction('folder-open', 'Reveal source', () => { if (this.artifact) void this.plugin.revealArtifact(this.artifact); });
     this.modeAction = this.addAction('code-2', 'Switch to source view', () => this.setMode(this.mode === 'source' ? 'reading' : 'source'));
-    this.addAction('refresh-cw', 'Reload', () => { if (this.artifact) this.plugin.invalidate(this.artifact); void this.loadDocument(); });
+    this.editAction = this.addAction('pencil', 'Edit text', () => this.startTextEditor());
+    this.addAction('refresh-cw', 'Reload', () => { if (this.textEditor) return; if (this.artifact) this.plugin.invalidate(this.artifact); void this.loadDocument(); });
     this.updateActions(false);
     this.unsubscribe = this.plugin.subscribe(() => {
-      if (!this.plugin.loading && this.lastRevision !== this.plugin.documentRevision(this.route)) void this.loadDocument();
+      if (!this.textEditor && !this.plugin.loading && this.lastRevision !== this.plugin.documentRevision(this.route)) void this.loadDocument();
     });
   }
   async onClose(): Promise<void> { this.closed = true; this.generation++; this.unsubscribe?.(); this.clearContent(); }
 
   private clearContent(): void {
+    this.closeTextEditor();
     this.resetReportState();
     this.reportPointer = null;
     this.reportWebview = null;
+    this.contentEl.removeClass('docshelf-html-editing');
     this.contentEl.empty();
     this.releaseReportNavigation?.();
     this.releaseReportNavigation = undefined;
@@ -207,6 +214,32 @@ export class DocumentView extends ItemView {
     if (rangeError) this.showProblem(rangeError);
   }
 
+  private closeTextEditor(): void {
+    this.textEditor?.dispose();
+    this.textEditor = undefined;
+  }
+
+  private startTextEditor(): void {
+    if (this.artifact?.kind !== 'html' || this.textEditor) return;
+    this.generation++;
+    const artifact = this.artifact;
+    this.clearContent();
+    // These actions operate on the live report; the editor has its own controls.
+    this.contentEl.addClass('docshelf-html-editing');
+    this.updateActions(false);
+    const host = this.contentEl.createDiv({ cls: 'docshelf-html-edit-host' });
+    try {
+      this.textEditor = new HtmlTextEditor(host, this.plugin, artifact, saved => {
+        this.closeTextEditor();
+        if (saved) this.plugin.scheduleRefresh();
+        void this.loadDocument();
+      });
+    } catch (err) {
+      this.render();
+      this.showProblem(message(err));
+    }
+  }
+
   private setMode(mode: 'reading' | 'source'): void {
     if (!this.artifact) return;
     this.mode = mode;
@@ -219,6 +252,7 @@ export class DocumentView extends ItemView {
 
   private updateActions(rendered: boolean): void {
     this.revealAction?.toggle(!!this.artifact?.sourcePath);
+    this.editAction?.toggle(rendered && this.artifact?.kind === 'html');
     if (!this.modeAction) return;
     this.modeAction.toggle(rendered && this.artifact?.kind !== 'claude');
     const source = this.mode === 'source';
