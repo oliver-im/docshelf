@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import { appendFile, mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+export async function testDocumentSort({ page, poll, shelfPath, workspace }) {
+  const baseline = await readFile(shelfPath, 'utf8');
+  const root = path.join(workspace, 'sort-fixtures');
+  const watched = path.join(root, 'watched');
+  const project = 'Document sort tests';
+  const old = 1_500_000_000, tied = 1_550_000_000, recent = 1_600_000_000;
+  await mkdir(path.join(watched, 'nested'), { recursive: true });
+  const file = (name) => path.join(root, name);
+  const saveFixture = async (name, source, mtime) => {
+    await writeFile(file(name), source);
+    await utimes(file(name), old, mtime);
+  };
+  await saveFixture('c-old.md', '# Old note\n', old);
+  await saveFixture('d-tie.md', '# Tie\n', tied);
+  await saveFixture('e-tie.md', '# Tie\n', tied);
+  await saveFixture('z-new.html', '<p>Quincepriority</p>', recent);
+  await saveFixture('watched/a-folder.md', '# Old in folder\n', old);
+  await saveFixture('watched/z-folder.md', '# New in folder\n', recent);
+  await saveFixture('watched/nested/inner.md', '# Nested\n', recent + 100);
+  const shelf = JSON.parse(baseline);
+  const entries = ['z-new.html', 'e-tie.md', 'a-missing.md', 'c-old.md', 'd-tie.md', 'b-remote.md'].map(name => ({
+    project, route: `sort/${path.parse(name).name}.html`, title: name === 'c-old.md' ? 'Quincepriority' : name,
+    source: name === 'b-remote.md' ? 'https://github.com/owner/repo/blob/main/b-remote.md' : file(name),
+  }));
+  const fixtureShelf = JSON.stringify({ ...shelf, version: 2, artifacts: [...shelf.artifacts, ...entries],
+    directories: [{ id: 'sort-folder', source: watched, project, recursive: true, exclude: [] }],
+  });
+  const sort = page.getByRole('combobox', { name: 'Sort documents', exact: true });
+  const search = page.locator('.docshelf-search');
+  const group = page.locator('.docshelf-project').filter({ has: page.locator(`.docshelf-project-toggle[data-project="${project}"]`) });
+  const items = group.locator(':scope > .docshelf-project-items');
+  const names = parent => parent.locator(':scope > .docshelf-item .docshelf-item-title').allTextContents();
+  const row = name => group.locator(`.docshelf-item[data-route="sort/${path.parse(name).name}.html"]`);
+  const orderIs = async (wanted) => (await names(items)).join(',') === wanted.join(',');
+  const shortcuts = () => page.locator('.docshelf-pinned .docshelf-item-title').allTextContents();
+  const manual = ['e-tie.md', 'a-missing.md', 'b-remote.md', 'c-old.md', 'd-tie.md', 'z-new.html'];
+  const modified = ['z-new.html', 'd-tie.md', 'e-tie.md', 'c-old.md', 'a-missing.md', 'b-remote.md'];
+  const watchOrder = ['z-folder.md', 'a-folder.md'];
+  const watchedItems = items.locator(':scope > .docshelf-folder > .docshelf-folder-items');
+  const shelfViewState = () => page.evaluate(() => app.workspace.getLeavesOfType('docshelf-shelf')[0].getViewState());
+  const layoutFile = path.join(path.dirname(shelfPath), '.obsidian', 'workspace.json');
+  const findShelf = (node) => {
+    if (!node || typeof node !== 'object') return undefined;
+    if (node.type === 'leaf' && node.state?.type === 'docshelf-shelf') return node.state;
+    return Object.values(node).map(findShelf).find(Boolean);
+  };
+  const savedState = async () => findShelf(JSON.parse(await readFile(layoutFile, 'utf8')));
+  const pin = async name => {
+    await row(name).press('Shift+F10');
+    await page.getByText('Pin document', { exact: true }).click();
+    await poll(async () => (await shortcuts()).includes(name), 'The pinned shortcut did not appear.');
+  };
+  const pick = async (key, value) => {
+    await sort.press(key);
+    assert.equal(await sort.inputValue(), value);
+  };
+  let previousState;
+  try {
+    previousState = await shelfViewState();
+    await writeFile(shelfPath, fixtureShelf);
+    const refreshed = await page.evaluate(async route => {
+      const plugin = app.plugins.getPlugin('docshelf');
+      await plugin.refresh();
+      return { error: plugin.error, registered: plugin.catalog.artifacts.some(item => item.route === route) };
+    }, 'sort/e-tie.html');
+    assert.equal(refreshed.registered, true, refreshed.error || 'The catalog did not include the sort fixtures.');
+    await poll(() => row('e-tie.md').isVisible(), 'The sort fixture was registered but not visible.');
+    assert.equal(await sort.inputValue(), 'manual');
+    assert.deepEqual(await names(items), ['a-missing.md', 'b-remote.md', 'c-old.md', 'd-tie.md', 'e-tie.md', 'z-new.html']);
+
+    await row('e-tie.md').dragTo(row('a-missing.md'), { targetPosition: { x: 20, y: 2 } });
+    assert.deepEqual(await names(items), manual, 'Manual drag did not change the sibling order.');
+    await poll(async () => (await savedState())?.state?.documentOrder?.[project]?.find(route => route.startsWith('sort/')) === 'sort/e-tie.html', 'The manual order did not save.');
+    await pin('c-old.md');
+    await pin('z-new.html');
+    const pins = await shortcuts();
+    assert.equal(pins.length, 2);
+    const projects = await page.locator('.docshelf-project-name').allTextContents();
+
+    await search.fill('Quincepriority');
+    const searchResults = () => page.locator('.docshelf-search-result .docshelf-item-title').allTextContents();
+    assert.deepEqual(await searchResults(), ['c-old.md', 'z-new.html']);
+    await page.locator('.docshelf-shelf-tools > button').focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await sort.evaluate(el => el === document.activeElement), true, 'Tab must reach the sort choice.');
+    await pick('l', 'last-modified');
+    assert.deepEqual(await searchResults(), ['c-old.md', 'z-new.html'], 'Search relevance must take precedence over time.');
+    assert.deepEqual(await shortcuts(), [], 'Pins must not bypass active search.');
+    await search.fill('');
+
+    assert.deepEqual(await names(items), modified, 'Dated siblings should precede remote and missing files, with alphabetical ties.');
+    assert.deepEqual(await names(watchedItems), watchOrder);
+    assert.deepEqual(await names(watchedItems.locator(':scope > .docshelf-folder > .docshelf-folder-items')), ['inner.md']);
+    assert.deepEqual(await page.locator('.docshelf-project-name').allTextContents(), projects);
+    assert.deepEqual(await shortcuts(), pins, 'Sort must not reorder pinned shortcuts.');
+    assert.equal(await page.locator('.docshelf-results [draggable="true"]').count(), 0, 'Time-sorted shelves should not allow reordering.');
+    await row('d-tie.md').press('Shift+F10');
+    assert.equal(await page.getByText('Move up', { exact: true }).count(), 0, 'Time-sorted documents should not offer manual moves.');
+    await page.keyboard.press('Escape');
+
+    // Use the on-disk workspace layout, not a newly constructed state object.
+    const restored = await poll(async () => {
+      const state = await savedState();
+      return state?.state?.documentSort === 'last-modified' && state;
+    }, 'Obsidian did not persist the sort choice in the workspace layout.');
+    await page.evaluate(async state => {
+      const leaf = app.workspace.getLeavesOfType('docshelf-shelf')[0];
+      await leaf.setViewState({ type: 'empty' });
+      await leaf.setViewState(state);
+    }, restored);
+    assert.equal(await sort.inputValue(), 'last-modified');
+    assert.deepEqual(await names(items), modified);
+
+    // A timestamp change that does not change the row order must keep focus.
+    await row('z-new.html').focus();
+    await utimes(file('z-new.html'), old, recent + 10);
+    await poll(() => page.evaluate(time => !app.plugins.getPlugin('docshelf').loading
+      && app.plugins.getPlugin('docshelf').catalog.modifiedTimes.get('sort/z-new.html') === time, (recent + 10) * 1000), 'The watcher did not pick up the timestamp change.');
+    assert.equal(await row('z-new.html').evaluate(el => el === document.activeElement), true);
+
+    // Do not call refresh or reopen the shelf after the external edit.
+    await appendFile(file('c-old.md'), '\nChanged outside Obsidian.\n');
+    const afterEdit = ['c-old.md', 'z-new.html', 'd-tie.md', 'e-tie.md', 'a-missing.md', 'b-remote.md'];
+    await poll(() => orderIs(afterEdit), 'A source edit outside Obsidian did not resort the open shelf.');
+    assert.deepEqual(await shortcuts(), pins);
+
+    await row('e-tie.md').click();
+    await poll(() => page.evaluate(() => {
+      const view = app.workspace.activeLeaf?.view;
+      return view?.artifact?.route === 'sort/e-tie.html' && !!view.externalSnapshot;
+    }), 'The native editor did not open the save fixture.');
+    assert.equal(await page.evaluate(() => {
+      const view = app.plugins.getPlugin('docshelf').nativeViews().find(view => view.artifact?.route === 'sort/e-tie.html');
+      view.editor.setValue('# Saved from Obsidian\n');
+      return app.commands.executeCommandById('editor:save-file');
+    }), true);
+    await poll(async () => (await readFile(file('e-tie.md'), 'utf8')).includes('Saved from Obsidian'), 'Save did not write the fixture.');
+    await poll(() => orderIs(['e-tie.md', ...afterEdit.filter(name => name !== 'e-tie.md')]), 'Save did not resort the open shelf.');
+
+    await pick('m', 'manual');
+    assert.deepEqual(await names(items), manual, 'Switching back must restore the exact manual order.');
+    assert.deepEqual(await names(watchedItems), [...watchOrder].reverse());
+    assert.equal(await row('e-tie.md').getAttribute('draggable'), 'true');
+    assert.equal(await readFile(shelfPath, 'utf8'), fixtureShelf, 'Sorting and ordering must not write the shared shelf.');
+    console.log('Document sorting passed for real mtimes, ties, unknown dates, sibling groups, pins, search, workspace persistence, external edits, Save, and restoring manual order.');
+  } finally {
+    await page.evaluate(async entries => {
+      const plugin = app.plugins.getPlugin('docshelf');
+      for (const view of plugin.nativeViews()) if (entries.includes(view.artifact?.route)) view.leaf.detach();
+      for (const artifact of plugin.catalog.artifacts) if (entries.includes(artifact.route) && plugin.isPinned(artifact)) await plugin.pinDocument(artifact, false);
+    }, entries.map(entry => entry.route));
+    await writeFile(shelfPath, baseline);
+    await rm(root, { recursive: true, force: true });
+    await page.evaluate(async state => {
+      await app.plugins.getPlugin('docshelf').refresh();
+      if (state) await app.workspace.getLeavesOfType('docshelf-shelf')[0].setViewState(state);
+    }, previousState);
+  }
+}

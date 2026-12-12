@@ -1,6 +1,6 @@
 {
   "name": "obsidian-docshelf",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "private": true,
   "description": "Edit registered external Markdown in Obsidian and browse Markdown and HTML documents by project.",
   "type": "module",
@@ -33,6 +33,7 @@
     "@docshelf/core": "*",
     "chokidar": "^4.0.3",
     "dompurify": "^3.4.17",
+    "entities": "^6.0.1",
     "markdown-it": "^14.3.3",
     "minisearch": "^7.1.2",
     "parse5": "^7.3.0"

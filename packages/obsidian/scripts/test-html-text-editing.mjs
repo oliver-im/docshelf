@@ -3,7 +3,11 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export async function testHtmlTextEditing({ page, poll, workspace, shelfPath, shelf }) {
-  const original = '<!doctype html><meta charset="utf-8"><style>h2{color:teal}</style><h2>Same</h2><h2>Same</h2><p id="generated"></p><p role="status">Waiting for the chart</p><p>Keep <b>bold</b></p><script>document.querySelector("#generated").textContent = "Generated"</script>';
+  const original = '\uFEFF<!doctype html>\r\n<meta charset="utf-8"><style>h2{color:teal}span{display:block}</style>'
+    + '<h2>Same</h2><h2>Same</h2><p id="generated"></p><p role="status">Waiting for the chart</p>\r\n'
+    + '<p id="mixed">Start &#38; stay <strong>bold <em>inside</em></strong> then '
+    + '<a HREF="#destination?x=1&amp;y=2">read</a> <code data-docshelf-edit-text="0">run(&lt;x&gt;)</code> again.</p>\r\n'
+    + '<script>document.querySelector("#generated").textContent = "Generated"</script>';
   const source = path.join(workspace, 'copy-edit.html');
   const route = 'examples/copy-edit.html';
   const folder = path.join(workspace, 'copy-edit-folder');
@@ -29,8 +33,12 @@ export async function testHtmlTextEditing({ page, poll, workspace, shelfPath, sh
   const edit = root.getByLabel('Edit text', { exact: true }).locator('visible=true');
   const toolbar = root.locator('.docshelf-html-edit-toolbar:visible');
   const status = toolbar.getByRole('status');
-  const preview = root.frameLocator('iframe[title="Static report text editor"]');
-  const heading = preview.locator('h2').last();
+  const frame = root.locator('iframe[title="Static report text editor"]');
+  const preview = frame.contentFrame();
+  const heading = preview.locator('h2[tabindex="0"]').last();
+  const mixed = preview.locator('#mixed');
+  const runs = mixed.locator('[data-docshelf-edit-text]');
+  const live = root.locator('webview.docshelf-webview:visible');
   const save = toolbar.getByRole('button', { name: 'Save', exact: true });
   const keep = toolbar.getByRole('button', { name: 'Keep draft and close', exact: true });
   const discard = toolbar.getByRole('button', { name: 'Discard draft', exact: true });
@@ -51,6 +59,8 @@ export async function testHtmlTextEditing({ page, poll, workspace, shelfPath, sh
   };
   const wording = async words => { await heading.click(); await field.fill(words); };
   const stored = file => page.evaluate(file => app.plugins.getPlugin('docshelf').htmlRecovery.pending(file, new Set()), file);
+  const liveWording = () => poll(() => live.evaluate(async webview => webview.executeJavaScript(
+    'document.querySelector("#mixed")?.innerText ?? null')), 'The live report did not load.');
   const waitQuery = query => poll(async () => (await state()).query === query && await edit.isVisible(), 'The report session did not open.');
   // Change the shelf and invoke the UI in one renderer turn, before the
   // watcher can publish a new catalog. The cached entry must not authorize it.
@@ -66,10 +76,45 @@ export async function testHtmlTextEditing({ page, poll, workspace, shelfPath, sh
 
   try {
     await open('?session=first');
+    const originalWording = 'Start & stay bold inside then read run(<x>) again.';
+    assert.equal(await liveWording(), originalWording);
     await start();
-    assert.equal(await preview.locator('[data-docshelf-edit-text]').count(), 2);
+    assert.equal(await frame.getAttribute('sandbox'), 'allow-same-origin');
+    assert.equal(await live.count(), 0);
+    assert.deepEqual(await runs.allTextContents(), ['Start & stay', 'bold', 'inside', 'then', 'read', 'again.']);
+    assert.equal(await mixed.innerText(), originalWording);
+    assert.equal(await runs.first().evaluate(el => getComputedStyle(el).outlineStyle), 'dashed');
+    assert.equal(await mixed.locator('strong em').evaluate(el => getComputedStyle(el).fontStyle), 'italic');
+    assert.equal(await mixed.locator('a').getAttribute('href'), null);
+    assert.equal(await mixed.locator('code').innerText(), 'run(<x>)');
+    await mixed.locator('code').click();
+    assert.equal(await field.count(), 0);
     assert.equal(await preview.locator('#generated').textContent(), '');
     assert.equal(await heading.evaluate(el => getComputedStyle(el).color), 'rgb(0, 128, 128)');
+
+    await runs.first().press('Enter');
+    await field.fill('New start');
+    await field.press('Tab');
+    assert.equal(await runs.nth(1).evaluate(el => el === document.activeElement), true);
+    await runs.nth(1).press('Space');
+    assert.equal(await field.inputValue(), 'bold');
+    await field.press('Escape');
+    assert.equal(await runs.nth(1).evaluate(el => el === document.activeElement), true);
+    await mixed.locator('a').getByText('read', { exact: true }).click();
+    await field.fill('open <details>');
+    await keep.click();
+    assert.equal(await liveWording(), originalWording, 'Kept wording must not appear in the live report.');
+    await start();
+    assert.deepEqual(await runs.allTextContents(), ['New start', 'bold', 'inside', 'then', 'open <details>', 'again.']);
+
+    await mixed.locator('strong em').getByText('inside', { exact: true }).click();
+    await field.dispatchEvent('compositionstart');
+    await field.fill('안쪽');
+    await field.dispatchEvent('keydown', { key: 'Escape', isComposing: true });
+    assert.equal(await field.inputValue(), '안쪽');
+    await field.dispatchEvent('compositionend');
+    await field.press('Escape');
+    await poll(async () => (await stored(source))?.text.includes('안쪽'), 'The composed wording did not reach recovery.');
     await heading.press('Enter');
     await field.fill('한글 & 🙂');
     await field.dispatchEvent('compositionstart');
@@ -82,10 +127,11 @@ export async function testHtmlTextEditing({ page, poll, workspace, shelfPath, sh
     assert.equal(await readFile(source, 'utf8'), original);
     await field.dispatchEvent('compositionend');
     await save.click();
-    const expected = original.replace('<h2>Same</h2><h2>Same</h2>', '<h2>Same</h2><h2>한글 &amp; 🙂</h2>');
-    assert.equal(await readFile(source, 'utf8'), expected);
+    const expected = original.replace('<h2>Same</h2><h2>Same</h2>', '<h2>Same</h2><h2>한글 &amp; 🙂</h2>')
+      .replace('Start &#38; stay', 'New start').replace('>inside</em>', '>안쪽</em>').replace('>read</a>', '>open &lt;details&gt;</a>');
+    assert.deepEqual(await readFile(source), Buffer.from(expected));
     await edit.waitFor();
-    assert.equal(await root.locator('webview.docshelf-webview:visible').count(), 1);
+    assert.equal(await liveWording(), 'New start bold 안쪽 then open <details> run(<x>) again.');
 
     await start();
     await wording('Discard this');
