@@ -21,7 +21,8 @@ button.docshelf-pinned-toggle { justify-content: flex-start; }
 .docshelf-project-chevron { display: flex; flex-shrink: 0; color: var(--icon-color); }
 .docshelf-project-chevron svg { width: 14px; height: 14px; }
 .docshelf-project-toggle[aria-expanded="true"] .docshelf-project-chevron, .docshelf-pinned-toggle[aria-expanded="true"] .docshelf-project-chevron { transform: rotate(90deg); }
-.docshelf-project-name { flex: 1; min-width: 0; overflow-wrap: anywhere; cursor: grab; }
+.docshelf-project-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.docshelf-project-toggle[draggable="true"] .docshelf-project-name { cursor: grab; }
 .docshelf-project-toggle.is-dragging, .docshelf-folder-toggle.is-dragging, .docshelf-item.is-dragging { opacity: 0.5; }
 .docshelf-project-count { flex-shrink: 0; color: var(--text-faint); font-size: var(--font-ui-smaller); font-weight: 400; }
 .docshelf-project-items[hidden] { display: none; }
@@ -29,7 +30,8 @@ button.docshelf-pinned-toggle { justify-content: flex-start; }
 button.docshelf-folder-toggle { display: flex; align-items: center; justify-content: flex-start; gap: 6px; width: 100%; height: auto; min-height: 28px; margin: 0; padding: 4px 6px; color: var(--text-muted); font-size: var(--font-ui-small); font-weight: 400; text-align: left; white-space: nowrap; background: transparent; box-shadow: none; border: 0; border-radius: var(--radius-s); cursor: pointer; }
 button.docshelf-folder-toggle:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
 .docshelf-folder-toggle[aria-expanded="true"] .docshelf-project-chevron { transform: rotate(90deg); }
-.docshelf-folder-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; cursor: grab; }
+.docshelf-folder-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
+.docshelf-folder-toggle[draggable="true"] .docshelf-folder-name { cursor: grab; }
 .docshelf-folder-empty { flex-shrink: 0; margin-left: auto; color: var(--text-faint); font-size: var(--font-ui-smaller); font-weight: 400; }
 .docshelf-folder { position: relative; }
 .docshelf-folder.docshelf-drop-before::before, .docshelf-folder.docshelf-drop-after::after { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--interactive-accent); pointer-events: none; }
@@ -138,6 +140,7 @@ button.docshelf-line-button.is-selected { color: var(--text-on-accent); backgrou
 .docshelf-shelf-tools { display: flex; align-items: center; gap: 6px; }
 .docshelf-shelf-tools .docshelf-search { flex: 1; min-width: 0; }
 .docshelf-shelf-tools > button { flex: 0 0 32px; height: 36px; }
+.docshelf-sort { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; color: var(--text-muted); font-size: var(--font-ui-small); }
 
 .docshelf-html-edit-host {
   display: flex;

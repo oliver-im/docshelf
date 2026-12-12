@@ -19,6 +19,7 @@ import { testSharedReadState } from './test-shared-read-state.mjs';
 import { testDocumentPins, testFolderPins, testProjectPins } from './test-pins.mjs';
 import { testSearchCoverage } from './test-search-coverage.mjs';
 import { testDocumentHistory } from './test-document-history.mjs';
+import { testDocumentSort } from './test-document-sort.mjs';
 
 // Use a separate profile, vault, and sources. Never load tests into the user's vault.
 // Whatever the profile, Obsidian replaces its command-line socket in the home directory, or in XDG_RUNTIME_DIR
@@ -134,6 +135,7 @@ try {
   assert.equal(await page.locator('.docshelf-item-description, .docshelf-kind').count(), 0);
   assert.equal(await page.locator('.docshelf-item-icon svg').count(), 2);
   assert.deepEqual(await page.locator('.docshelf-project-count').allTextContents(), ['1', '1']);
+  await testDocumentSort({ page, poll, shelfPath, workspace });
   await testDocumentPins({ page, poll, shelfPath });
   await testFolderPins({ page, poll, shelfPath, workspace });
   await testProjectPins({ page, poll, shelfPath, workspace });

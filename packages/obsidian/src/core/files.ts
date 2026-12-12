@@ -8,11 +8,16 @@ export function within(root: string, candidate: string): boolean {
   return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 }
 
-export async function canonicalFile(file: string, roots: string[]): Promise<string> {
+export async function canonicalFileInfo(file: string, roots: string[]) {
   const resolved = await realpath(file);
   if (!roots.some(root => within(root, resolved))) throw outsideWorkspace(file, resolved, roots);
-  if (!(await stat(resolved)).isFile()) throw new Error('Source is not a regular file.');
-  return resolved;
+  const info = await stat(resolved);
+  if (!info.isFile()) throw new Error('Source is not a regular file.');
+  return { path: resolved, info };
+}
+
+export async function canonicalFile(file: string, roots: string[]): Promise<string> {
+  return (await canonicalFileInfo(file, roots)).path;
 }
 
 /** Open a checked target and read a bounded snapshot. Never open sources for writing. */

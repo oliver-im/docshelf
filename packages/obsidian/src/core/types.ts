@@ -25,6 +25,7 @@ export interface Artifact extends ShelfEntry {
 
 export interface Catalog {
   artifacts: Artifact[];
+  modifiedTimes: ReadonlyMap<string, number>;
   shelfPath: string;
   roots: string[];
   directories?: Array<import('@docshelf/core/directories').DirectoryEntry & { sourcePath: string; canonicalPath?: string }>;

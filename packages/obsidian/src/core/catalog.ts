@@ -2,7 +2,7 @@ import path from 'node:path';
 import { homedir } from 'node:os';
 import { realpath, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { canonicalFile, readBoundedFile } from './files';
+import { canonicalFileInfo, readBoundedFile } from './files';
 import { parseClaudeArtifactUrl } from '@docshelf/core/claude-artifacts';
 import { parseGitHubMarkdownUrl } from '@docshelf/core/github-markdown';
 import { distinctTitle } from '@docshelf/core/directories';
@@ -48,8 +48,8 @@ interface CatalogOptions { allowUnavailableFiles?: boolean }
 
 // Runtime catalogs retain unavailable registrations so healthy documents can
 // still refresh and the watcher can detect recovery. Validation stays strict.
-async function registeredFile(file: string, roots: string[], options: CatalogOptions): Promise<string | undefined> {
-  try { return await canonicalFile(file, roots); }
+async function registeredFile(file: string, roots: string[], options: CatalogOptions) {
+  try { return await canonicalFileInfo(file, roots); }
   catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (options.allowUnavailableFiles && ['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes(code || '')) return undefined;
@@ -74,6 +74,7 @@ export async function loadCatalog(shelfPath: string, configuredRoot?: string, op
   const routes = new Set<string>();
   const sources = new Set<string>();
   const artifacts: Artifact[] = [];
+  const modifiedTimes = new Map<string, number>();
   for (const [index, value] of expanded.artifacts.entries()) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`Artifact ${index + 1} must be an object.`);
     const input = value as Record<string, unknown>;
@@ -102,8 +103,9 @@ export async function loadCatalog(shelfPath: string, configuredRoot?: string, op
       const sourcePath = path.resolve(shelfDirectory, entry.source);
       const discoveryRoot = typeof input.discoveryRoot === 'string' ? input.discoveryRoot : undefined;
       const directoryId = typeof input.directoryId === 'string' ? input.directoryId : undefined;
-      const canonicalPath = await registeredFile(sourcePath, discoveryRoot ? [discoveryRoot] : roots, options);
-      artifact = { ...entry, id, sourcePath, canonicalPath, kind: ['.md', '.markdown'].includes(extension) ? 'markdown' : 'html', ...(discoveryRoot ? { discoveryRoot, directoryId } : {}) };
+      const file = await registeredFile(sourcePath, discoveryRoot ? [discoveryRoot] : roots, options);
+      if (file) modifiedTimes.set(entry.route, file.info.mtimeMs);
+      artifact = { ...entry, id, sourcePath, canonicalPath: file?.path, kind: ['.md', '.markdown'].includes(extension) ? 'markdown' : 'html', ...(discoveryRoot ? { discoveryRoot, directoryId } : {}) };
     }
     const identity = sourceIdentity(artifact);
     if (sources.has(identity)) throw new Error(`Duplicate source: ${entry.source}`);
@@ -121,7 +123,7 @@ export async function loadCatalog(shelfPath: string, configuredRoot?: string, op
     }
     artifacts.push(artifact);
   }
-  return { shelfPath: path.resolve(shelfPath), roots, artifacts, directories: expanded.directories, warnings: expanded.warnings };
+  return { shelfPath: path.resolve(shelfPath), roots, artifacts, modifiedTimes, directories: expanded.directories, warnings: expanded.warnings };
 }
 
 /** The document a registration points to, unchanged by its route or by an equivalent spelling of its source. */
