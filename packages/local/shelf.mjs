@@ -456,15 +456,20 @@ export function assertRegisteredSource(shelfPath, artifact, roots) {
   try {
     const info = fstatSync(handle);
     if (!info.isFile() || info.size > 2 * 1024 * 1024) throw new Error('Shelf is unavailable or exceeds 2 MB.');
-    config = shelfConfig(JSON.parse(readFileSync(handle, 'utf8')));
+    const source = readFileSync(handle, 'utf8');
+    let parsed;
+    try { parsed = JSON.parse(source); } catch { throw new Error('Shelf is not valid JSON.'); }
+    config = shelfConfig(parsed);
   } finally { closeSync(handle); }
   const base = path.dirname(shelfPath);
-  const explicit = config.artifacts.find(entry => entry?.route === artifact.route);
-  if (explicit && path.resolve(base, explicit.source) === artifact.sourcePath) return;
-  if (!artifact.directoryId || explicit) throw new Error('This Markdown source is no longer registered. Your edits have been kept.');
+  const matches = config.artifacts.filter(entry => typeof entry?.route === 'string' && entry.route.trim() === artifact.route);
+  if (matches.length > 1) throw new Error(`Duplicate route: ${artifact.route}`);
+  const [explicit] = matches;
+  if (typeof explicit?.source === 'string' && path.resolve(base, explicit.source.trim()) === artifact.sourcePath) return;
+  if (!artifact.directoryId || explicit) throw new Error('This source is no longer registered.');
   const directory = config.directories.find(entry => entry.id === artifact.directoryId);
-  if (!directory) throw new Error('This folder is no longer registered. Your edits have been kept.');
+  if (!directory) throw new Error('This folder is no longer registered.');
   const root = path.resolve(base, directory.source);
   const relative = portable(path.relative(root, artifact.sourcePath));
-  if (!relative || !within(root, artifact.sourcePath) || excludedPath(relative, directory.exclude) || !directory.recursive && relative.includes('/') || realpathSync(root) !== artifact.discoveryRoot) throw new Error('This source is no longer included in its folder. Your edits have been kept.');
+  if (!relative || !within(root, artifact.sourcePath) || excludedPath(relative, directory.exclude) || !directory.recursive && relative.includes('/') || realpathSync(root) !== artifact.discoveryRoot) throw new Error('This source is no longer included in its folder.');
 }

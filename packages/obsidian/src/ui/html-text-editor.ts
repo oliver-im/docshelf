@@ -1,131 +1,157 @@
 import { randomUUID } from 'node:crypto';
+import { realpathSync, statSync } from 'node:fs';
+import path from 'node:path';
 import { Notice } from 'obsidian';
+import { assertRegisteredSource } from '../../../local/shelf.mjs';
 import type DocShelfPlugin from '../main';
-import { readEditableFile, saveEditableBytes, type FileSnapshot } from '../core/editing';
-import { HTML_EDIT_TARGET, htmlTextPreview, replaceHtmlText, type HtmlTextPreview } from '../core/html-edit';
-import { artifactRoots, message, type Artifact } from '../core/types';
+import { readEditableFile, saveEditableBytes, type FileSnapshot, type Recovery } from '../core/editing';
+import { copyHtmlDraft, encodeHtmlDraft, HTML_EDIT_TARGET, htmlTextPreview, replaceHtmlText, restoreHtmlDraft, type HtmlTextPreview } from '../core/html-edit';
+import { workspaceDirectory } from '../core/catalog';
+import { within } from '../core/files';
+import { message, type Artifact } from '../core/types';
 
 const openDrafts = new Set<string>();
 
 export class HtmlTextEditor {
   private id = randomUUID() as string;
   private changes = new Map<number, string>();
-  private snapshot: FileSnapshot;
-  private preview: HtmlTextPreview;
+  private editable?: { snapshot: FileSnapshot; preview: HtmlTextPreview };
+  private copyOnly?: Recovery;
   private status: HTMLElement;
   private save: HTMLButtonElement;
-  private cancel: HTMLButtonElement;
+  private keep: HTMLButtonElement;
+  private discard: HTMLButtonElement;
+  private retry: HTMLButtonElement;
+  private copy: HTMLButtonElement;
+  private wording: HTMLTextAreaElement;
   private persisted = false;
-  private saved = false;
-  private conflict = false;
+  private disposed = false;
   private composing = false;
   private checkpointTimer?: number;
 
   constructor(private host: HTMLElement, private plugin: DocShelfPlugin, private artifact: Artifact, private finish: (saved: boolean) => void) {
-    const current = this.registered();
-    this.snapshot = readEditableFile(current.sourcePath!, artifactRoots(current, plugin.catalog!.roots));
-    if (this.snapshot.canonicalPath !== current.canonicalPath) throw new Error('The source target changed. Reload it before editing.');
-    this.preview = htmlTextPreview(this.snapshot.bytes);
-    const bar = host.createDiv({ cls: 'docshelf-toolbar docshelf-html-edit-toolbar' });
-    bar.createSpan({ text: 'Edit text · static preview', cls: 'docshelf-html-edit-title' });
-    this.status = bar.createSpan({ attr: { role: 'status', 'aria-live': 'polite' } });
-    this.cancel = bar.createEl('button', { text: 'Cancel' });
-    this.cancel.onclick = () => {
-      try {
-        if (this.persisted) this.checkpoint(false);
-        this.saved = true;
-        this.finish(false);
-      } catch (err) { this.status.setText(message(err)); }
-    };
-    this.save = bar.createEl('button', { text: 'Save', cls: 'mod-cta' });
-    this.save.onclick = () => this.commit();
-    const draft = plugin.htmlRecovery.pending(current.sourcePath!, openDrafts);
+    const { source, roots, canonicalPath } = this.registered();
+    const draft = plugin.htmlRecovery.pending(source, openDrafts);
+    let problem = '';
+    try {
+      const snapshot = readEditableFile(source, roots, canonicalPath ?? null);
+      this.editable = { snapshot, preview: htmlTextPreview(snapshot.bytes) };
+    } catch (error) {
+      if (!draft) throw error;
+      problem = message(error);
+    }
     if (draft) {
       plugin.htmlRecovery.adopt(draft);
       this.id = draft.id;
       this.persisted = true;
-      try {
-        const entries = JSON.parse(draft.text) as [number, string][];
-        if (!Array.isArray(entries) || entries.some(([index, value]) => !Number.isSafeInteger(index) || typeof value !== 'string')) throw new Error('This draft could not be read.');
-        if (draft.canonicalPath !== this.snapshot.canonicalPath || draft.baseline !== this.snapshot.bytes.toString('base64')) {
-          this.conflict = true;
-          this.status.setText('The source changed. Copy your recovered wording before closing.');
-          const recover = host.createEl('textarea', { cls: 'docshelf-html-edit-recovered', attr: { 'aria-label': 'Recovered wording' } });
-          recover.readOnly = true;
-          recover.value = entries.map(([, value]) => value).join('\n\n');
-          this.cancel.setText('Keep draft and close');
-          this.cancel.onclick = () => { this.saved = true; this.finish(false); };
-          const discard = bar.createEl('button', { text: 'Discard draft' });
-          discard.onclick = () => {
-            try {
-              plugin.htmlRecovery.record(this.id, current.sourcePath!, current.route,
-                { canonicalPath: draft.canonicalPath, bytes: Buffer.from(draft.baseline, 'base64') }, draft.text, false);
-              this.saved = true;
-              this.finish(false);
-            } catch (err) { this.status.setText(message(err)); }
-          };
-        } else {
-          if (entries.some(([index]) => !this.preview.targets[index])) throw new Error('This draft could not be matched.');
-          this.changes = new Map(entries);
-          this.status.setText('Recovered draft. Review the wording before saving.');
-        }
-      } catch (err) {
-        this.conflict = true;
-        this.status.setText(message(err));
-        this.cancel.setText('Keep draft and close');
-        this.cancel.onclick = () => { this.saved = true; this.finish(false); };
+      const snapshot = this.editable?.snapshot;
+      const sameBaseline = snapshot && draft.canonicalPath === snapshot.canonicalPath && draft.baseline === snapshot.bytes.toString('base64');
+      const changes = sameBaseline && this.editable && restoreHtmlDraft(this.editable.preview, draft.text);
+      if (changes) {
+        this.changes = changes;
+        problem = 'Recovered draft. Review the wording before saving.';
+      } else {
+        this.copyOnly = draft;
+        problem = (problem || (sameBaseline ? 'The draft cannot be matched to this preview.' : 'The source changed.'))
+          + ' You can copy the recovered wording or discard the draft to start again.';
       }
     } else {
-      this.status.setText(this.preview.targets.length ? 'Click an outlined passage to edit it.' : 'No editable plain-text headings, paragraphs, or captions.');
+      problem = this.editable?.preview.targets.length
+        ? 'Click an outlined passage to edit it.' : 'No editable plain-text headings, paragraphs, or captions.';
+    }
+    const bar = host.createDiv({ cls: 'docshelf-toolbar docshelf-html-edit-toolbar' });
+    bar.createSpan({ text: 'Edit text · static preview', cls: 'docshelf-html-edit-title' });
+    this.status = bar.createSpan({ text: problem, attr: { role: 'status', 'aria-live': 'polite' } });
+    this.retry = bar.createEl('button', { text: 'Retry draft storage' });
+    this.retry.hide();
+    this.retry.onclick = () => { this.preserve(); };
+    this.copy = bar.createEl('button', { text: 'Copy draft wording' });
+    this.copy.onclick = () => { void this.copyWording(); };
+    this.keep = bar.createEl('button');
+    this.keep.onclick = () => { if (this.preserve()) this.finish(false); };
+    this.discard = bar.createEl('button', { text: 'Discard draft' });
+    this.discard.onclick = () => this.discardDraft();
+    this.save = bar.createEl('button', { text: 'Save', cls: 'mod-cta' });
+    this.save.onclick = () => this.commit();
+    this.wording = host.createEl('textarea', { cls: 'docshelf-html-edit-recovered', attr: { 'aria-label': 'Recovered wording' } });
+    this.wording.readOnly = true;
+    if (this.copyOnly) this.wording.value = copyHtmlDraft(this.copyOnly.text);
+    else this.wording.hide();
+    this.updateControls();
+    if (!this.copyOnly && this.editable) {
+      const { preview } = this.editable;
+      const frame = host.createEl('iframe', { cls: 'docshelf-html-edit-frame', attr: { title: 'Static report text editor' } });
+      // The frame runs neither live report code nor network loads. Same-origin
+      // permits host-owned form fields, but scripts and navigation remain blocked.
+      frame.setAttribute('sandbox', 'allow-same-origin');
+      frame.addEventListener('load', () => this.bind(frame, preview), { once: true });
+      frame.setAttribute('srcdoc', preview.markup);
     }
     openDrafts.add(this.id);
-    this.updateSave();
-    if (this.conflict) return;
-    const frame = host.createEl('iframe', { cls: 'docshelf-html-edit-frame', attr: { title: 'Static report text editor' } });
-    // The frame runs neither live report code nor network loads. Same-origin
-    // permits host-owned form fields, but scripts and navigation remain blocked.
-    frame.setAttribute('sandbox', 'allow-same-origin');
-    frame.addEventListener('load', () => this.bind(frame), { once: true });
-    frame.setAttribute('srcdoc', this.preview.markup);
   }
 
-  private registered(): Artifact {
-    const current = this.plugin.catalog?.artifacts.find(item => item.route === this.artifact.route);
-    if (!current || current.kind !== 'html' || !current.sourcePath || current.sourcePath !== this.artifact.sourcePath
-        || current.canonicalPath !== this.artifact.canonicalPath || current.discoveryRoot !== this.artifact.discoveryRoot) {
-      throw new Error('This report is no longer registered at its original location. Your edits have been kept.');
+  private registered(): { source: string; roots: string[]; canonicalPath?: string } {
+    const catalog = this.plugin.catalog;
+    const current = catalog?.artifacts.find(item => item.route === this.artifact.route);
+    if (!catalog || !current || current.kind !== 'html' || !current.sourcePath || current.sourcePath !== this.artifact.sourcePath
+        || current.canonicalPath !== this.artifact.canonicalPath || current.discoveryRoot !== this.artifact.discoveryRoot
+        || current.directoryId !== this.artifact.directoryId) {
+      throw new Error('This report is no longer registered at its original location.');
     }
-    return current;
+    const shelfPath = this.plugin.shelfPath();
+    const shelfDirectory = path.dirname(shelfPath);
+    const roots = [realpathSync(shelfDirectory), realpathSync(workspaceDirectory(shelfDirectory, this.plugin.settings.workspaceRoot))];
+    if (roots.some(root => !statSync(root).isDirectory())) throw new Error('Workspace must be a directory.');
+    if (current.discoveryRoot && !roots.some(root => within(root, current.discoveryRoot!))) {
+      throw new Error('This report folder is outside the configured workspace.');
+    }
+    assertRegisteredSource(shelfPath, current, roots);
+    return { source: current.sourcePath, roots: current.discoveryRoot ? [current.discoveryRoot] : roots, canonicalPath: current.canonicalPath };
   }
 
-  private bind(frame: HTMLIFrameElement): void {
+  private bind(frame: HTMLIFrameElement, preview: HtmlTextPreview): void {
     const doc = frame.contentDocument;
-    if (!doc) return;
+    if (this.disposed || !doc) return;
     for (const element of doc.querySelectorAll<HTMLElement>('[' + HTML_EDIT_TARGET + ']')) {
       const index = Number(element.getAttribute(HTML_EDIT_TARGET));
-      const target = this.preview.targets[index];
+      const target = preview.targets[index];
       if (!target) continue;
       element.tabIndex = 0;
       if (this.changes.has(index)) element.textContent = this.changes.get(index)!;
       const edit = () => {
-        if (element.querySelector('textarea')) return;
+        const existing = element.querySelector('textarea');
+        if (existing) { existing.focus(); return; }
+        if (this.composing) return;
         const field = doc.adoptNode(createEl('textarea'));
         field.rows = Math.max(1, Math.min(7, Math.ceil((this.changes.get(index) ?? target.text).length / 85)));
         field.setAttribute('aria-label', 'Edit wording');
         field.value = this.changes.get(index) ?? target.text;
+        let blurredWhileComposing = false;
         const update = () => {
+          if (this.disposed) return;
           if (field.value === target.text) this.changes.delete(index);
           else this.changes.set(index, field.value);
-          this.updateSave();
+          this.updateControls();
           this.scheduleCheckpoint();
         };
-        field.addEventListener('compositionstart', () => { this.composing = true; this.updateSave(); });
-        field.addEventListener('compositionend', () => { this.composing = false; update(); });
-        field.oninput = update;
-        field.onblur = () => {
-          this.composing = false;
+        const closeField = () => {
           update();
           element.textContent = this.changes.get(index) ?? target.text;
+        };
+        field.addEventListener('compositionstart', () => { this.composing = true; this.updateControls(); });
+        field.addEventListener('compositionend', () => {
+          this.composing = false;
+          update();
+          if (blurredWhileComposing) this.host.win.setTimeout(() => {
+            if (!this.disposed && !this.composing && field.parentElement === element && !field.matches(':focus')) closeField();
+          }, 0);
+          blurredWhileComposing = false;
+        });
+        field.oninput = update;
+        field.onblur = () => {
+          // Let compositionend and the final input reach the live field even if focus leaves it.
+          if (this.composing) blurredWhileComposing = true;
+          else closeField();
         };
         field.onkeydown = event => {
           if (!event.isComposing && !this.composing && event.key === 'Escape') { event.preventDefault(); field.blur(); element.focus(); }
@@ -141,43 +167,105 @@ export class HtmlTextEditor {
     }
   }
 
-  private updateSave(): void { this.save.disabled = !this.changes.size || this.conflict || this.composing; }
+  private get hasDraft(): boolean { return !!this.changes.size || this.persisted; }
+
+  private updateControls(): void {
+    this.keep.setText(this.hasDraft ? 'Keep draft and close' : 'Close');
+    this.copy.toggle(this.hasDraft);
+    this.discard.toggle(this.hasDraft);
+    this.discard.disabled = this.composing;
+    this.save.disabled = !this.changes.size || !!this.copyOnly || this.composing;
+  }
+
+  private async copyWording(): Promise<void> {
+    const words = this.copyOnly ? copyHtmlDraft(this.copyOnly.text) : [...this.changes.values()].join('\n\n');
+    try { await this.host.win.navigator.clipboard.writeText(words); new Notice('Draft wording copied.'); }
+    catch {
+      if (this.disposed) return;
+      this.wording.value = words;
+      this.wording.show();
+      this.wording.focus();
+      this.wording.select();
+      new Notice('Could not access the clipboard. Copy the selected draft wording.');
+    }
+  }
 
   private scheduleCheckpoint(): void {
-    if (this.saved || this.checkpointTimer !== undefined) return;
+    if (this.checkpointTimer !== undefined) return;
     this.checkpointTimer = this.host.win.setTimeout(() => {
       this.checkpointTimer = undefined;
-      try {
-        if (this.changes.size || this.persisted) this.checkpoint(!!this.changes.size);
-      } catch (err) { this.status.setText('Could not store draft: ' + message(err)); }
+      if (!this.composing) this.preserve();
     }, 300);
   }
 
   private checkpoint(pending: boolean): void {
-    this.plugin.htmlRecovery.record(this.id, this.artifact.sourcePath!, this.artifact.route,
-      this.snapshot, JSON.stringify([...this.changes]), pending);
+    const store = this.plugin.htmlRecovery;
+    const source = this.artifact.sourcePath!;
+    const snapshot = this.copyOnly
+      ? { canonicalPath: this.copyOnly.canonicalPath, bytes: Buffer.from(this.copyOnly.baseline, 'base64') }
+      : this.editable!.snapshot;
+    const text = this.copyOnly?.text ?? encodeHtmlDraft(this.editable!.preview, this.changes);
+    // A copy-only draft already exists on disk. Never rewrite it to "keep" it.
+    if (!this.copyOnly || !pending) store.record(this.id, source, this.artifact.route, snapshot, text, pending);
     this.persisted = true;
+    if (pending && !store.hasPendingCheckpoint(this.id, source, snapshot, text)) {
+      store.record(this.id, source, this.artifact.route, snapshot, text, true, { rebuild: true });
+      if (!store.hasPendingCheckpoint(this.id, source, snapshot, text)) throw new Error('The latest draft could not be verified on disk.');
+    }
+  }
+
+  /** Checkpoint before any transition that can still leave the editor in place. */
+  preserve(): boolean {
+    if (this.composing) {
+      this.status.setText('Finish composing the current wording first.');
+      return false;
+    }
+    if (!this.hasDraft) return true;
+    try {
+      if (this.copyOnly || this.changes.size) this.checkpoint(true);
+      else {
+        this.checkpoint(false);
+        this.persisted = false;
+        this.updateControls();
+      }
+      if (this.retry.isShown()) this.status.setText('Draft stored. You can keep editing or close the editor.');
+      this.retry.hide();
+      return true;
+    } catch (error) {
+      this.status.setText('Could not store the draft. Your wording is still in the editor. ' + message(error));
+      this.retry.show();
+      return false;
+    }
+  }
+
+  private discardDraft(): void {
+    if (this.composing) return;
+    try {
+      if (this.persisted) this.checkpoint(false);
+      this.finish(false);
+    } catch (error) { this.status.setText('Could not discard the draft. ' + message(error)); }
   }
 
   private commit(): void {
-    if (this.composing || this.conflict || !this.changes.size) return;
+    if (this.composing || this.copyOnly || !this.changes.size || !this.editable || !this.preserve()) return;
     try {
-      const bytes = replaceHtmlText(this.preview, this.changes);
-      this.checkpoint(true);
-      const artifact = this.registered();
-      saveEditableBytes(artifact.sourcePath!, artifactRoots(artifact, this.plugin.catalog!.roots), this.snapshot, bytes, true);
-    } catch (err) { this.status.setText(message(err)); return; }
-    this.saved = true;
-    try { this.checkpoint(false); } catch (err) { new Notice('Saved the report, but could not archive its recovery draft: ' + message(err)); }
+      const bytes = replaceHtmlText(this.editable.preview, this.changes);
+      const { source, roots } = this.registered();
+      saveEditableBytes(source, roots, this.editable.snapshot, bytes, true);
+    } catch (error) { this.status.setText('Could not save the report. Your draft is kept. ' + message(error)); return; }
+    try { this.checkpoint(false); } catch (error) { new Notice('Saved the report, but could not archive its recovery draft: ' + message(error)); }
     this.finish(true);
   }
 
-  dispose(): void {
+  dispose(forced = false): void {
+    this.disposed = true;
     if (this.checkpointTimer !== undefined) this.host.win.clearTimeout(this.checkpointTimer);
-    if (!this.saved && !this.conflict && (this.changes.size || this.persisted)) {
-      try { this.checkpoint(!!this.changes.size); } catch (err) { new Notice('Could not store the HTML draft: ' + message(err)); }
+    if (forced && this.hasDraft) {
+      try { this.checkpoint(!!this.copyOnly || !!this.changes.size); }
+      catch (error) {
+        new Notice('The HTML editor closed before the latest draft could be verified. Some wording may be missing from recovery. ' + message(error), 8000);
+      }
     }
-    this.saved = true;
     openDrafts.delete(this.id);
     this.plugin.htmlRecovery.release(this.id);
   }

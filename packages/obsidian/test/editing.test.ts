@@ -63,6 +63,19 @@ test('saving rechecks containment and rejects replacement symlink targets', () =
   } finally { f.cleanup(); outside.cleanup(); }
 });
 
+test('a stale editor snapshot rejects a different in-workspace target before decoding it', () => {
+  const f = fixture();
+  try {
+    const expected = readEditableFile(f.source, f.roots).canonicalPath;
+    const replacement = path.join(f.directory, 'replacement.md');
+    writeFileSync(replacement, Buffer.from([0xc3, 0x28]));
+    rmSync(f.source);
+    symlinkSync(replacement, f.source);
+    assert.throws(() => readEditableFile(f.source, f.roots, expected), /target changed/);
+    assert.throws(() => readEditableFile(f.source, f.roots), /encoded data/);
+  } finally { f.cleanup(); }
+});
+
 test('recovery retains original and edited versions independently per pane across restart', () => {
   const f = fixture();
   try {
@@ -85,6 +98,23 @@ test('recovery retains original and edited versions independently per pane acros
     store.record(one, f.source, 'note.html', snapshot, '# First draft\n', false);
     assert.equal(reopened.pending(f.source, new Set([two])), undefined);
     assert.equal(statSync(path.join(directory, `${one}.json`)).mode & 0o777, 0o600);
+  } finally { f.cleanup(); }
+});
+
+test('a live recovery owner can rebuild a missing baseline and reopen the latest wording', () => {
+  const f = fixture();
+  try {
+    const directory = path.join(f.directory, 'recovery');
+    const snapshot = readEditableFile(f.source, f.roots);
+    const store = new RecoveryStore(directory), id = randomUUID();
+    store.record(id, f.source, 'note.html', snapshot, 'Before', true);
+    const metadata = JSON.parse(readFileSync(path.join(directory, id + '.json'), 'utf8'));
+    rmSync(path.join(directory, metadata.baselineFile));
+    store.record(id, f.source, 'note.html', snapshot, 'Latest', true);
+    assert.equal(store.hasPendingCheckpoint(id, f.source, snapshot, 'Latest'), false);
+    store.record(id, f.source, 'note.html', snapshot, 'Latest', true, { rebuild: true });
+    assert.equal(new RecoveryStore(directory).pending(f.source, new Set())?.text, 'Latest');
+    assert.equal(store.hasPendingCheckpoint(id, f.source, snapshot, 'Latest'), true);
   } finally { f.cleanup(); }
 });
 

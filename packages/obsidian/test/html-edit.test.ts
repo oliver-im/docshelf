@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileS
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parse } from 'parse5';
-import { htmlTextPreview, replaceHtmlText } from '../src/core/html-edit';
+import { copyHtmlDraft, encodeHtmlDraft, htmlTextPreview, replaceHtmlText, restoreHtmlDraft } from '../src/core/html-edit';
 import { readEditableFile, saveEditableBytes } from '../src/core/editing';
 
 test('edits only the selected duplicate wording, preserving BOM, mixed line endings, markup and scripts', () => {
@@ -29,6 +29,37 @@ test('the isolated static preview has no active elements, network URLs, source-p
   assert.match(preview.markup, /<em>emphasis<\/em>/);
   assert.equal(parse(preview.markup).mode, 'no-quirks');
   assert.throws(() => htmlTextPreview(Buffer.from('<meta charset=windows-1252><p>Plain</p>')), /UTF-8/);
+});
+
+test('recovery matches exact spans and original spelling even if preview order changes', () => {
+  const source = '<p>Same &amp; text</p><p>Same &#38; text</p>';
+  const preview = htmlTextPreview(Buffer.from(source));
+  const draft = encodeHtmlDraft(preview, new Map([[1, 'Latest wording']]));
+  const { start, end } = preview.targets[1];
+  assert.deepEqual(JSON.parse(draft), {
+    version: 1,
+    edits: [{ start, end, original: 'Same &#38; text', value: 'Latest wording' }],
+  });
+  const reordered = { ...preview, targets: [...preview.targets].reverse() };
+  assert.deepEqual(restoreHtmlDraft(reordered, draft), new Map([[0, 'Latest wording']]));
+  assert.equal(replaceHtmlText(reordered, restoreHtmlDraft(reordered, draft)!).toString(), '<p>Same &amp; text</p><p>Latest wording</p>');
+  assert.equal(restoreHtmlDraft({ ...preview, targets: preview.targets.slice(0, 1) }, draft), null);
+  assert.equal(restoreHtmlDraft(preview, draft.replace('Same &#38;', 'Same &amp;')), null);
+  assert.equal(restoreHtmlDraft(preview, draft.replace('"version":1', '"version":2')), null);
+  assert.equal(copyHtmlDraft(draft), 'Latest wording');
+});
+
+test('legacy and malformed drafts are copy-only and never use the current ordinal', () => {
+  const preview = htmlTextPreview(Buffer.from('<p>Current passage</p>'));
+  for (const [draft, wording] of [
+    ['[[0,"Legacy <script>"],[1,"second"]]', 'Legacy <script>\n\nsecond'],
+    ['{"version":1,"edits":[{"start":"unknown","value":"Unmatched"}]}', 'Unmatched'],
+    ['{"version":1,"edits":[null,{"value":"Partial"}]}', '{"version":1,"edits":[null,{"value":"Partial"}]}'],
+    ['{"version":1,"edits":[{"value":"Incomplete', '{"version":1,"edits":[{"value":"Incomplete'],
+  ]) {
+    assert.equal(restoreHtmlDraft(preview, draft), null);
+    assert.equal(copyHtmlDraft(draft), wording);
+  }
 });
 
 test('guarded HTML write does not overwrite another edit or a same-byte replacement', () => {

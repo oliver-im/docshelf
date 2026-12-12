@@ -60,8 +60,9 @@ function encodeText(text: string, baseline: Buffer): Buffer {
   return bytes;
 }
 
-export function readEditableFile(file: string, roots: string[]): FileSnapshot {
+export function readEditableFile(file: string, roots: string[], expectedCanonical?: string | null): FileSnapshot {
   const canonicalPath = checkedPath(file, roots);
+  if (expectedCanonical !== undefined && canonicalPath !== expectedCanonical) throw new Error('The source target changed. Reload it before editing.');
   const fd = openSync(canonicalPath, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
     checkHandle(fd, file, canonicalPath, roots);
@@ -146,7 +147,7 @@ export class RecoveryStore {
     } finally { rmSync(temporary, { force: true }); }
   }
 
-  record(id: string, source: string, route: string, snapshot: FileSnapshot, text: string, pending: boolean): void {
+  record(id: string, source: string, route: string, snapshot: FileSnapshot, text: string, pending: boolean, options: { rebuild?: boolean } = {}): void {
     this.file(id);
     let owned = this.owned.get(id);
     if (!owned) {
@@ -158,8 +159,13 @@ export class RecoveryStore {
     // A re-registration can change the shelf route; the draft still belongs to its source.
     if (previous?.pending && previous.source !== source) throw new Error('A pending recovery draft belongs to another document.');
     if (snapshot.bytes.length > MAX_DOCUMENT_BYTES || Buffer.byteLength(text) + snapshot.bytes.length > MAX_DOCUMENT_BYTES * 8) throw new Error('Recovery record exceeds 64 MB. Reduce the document size before saving.');
-    const sameBaseline = !!owned.bytes?.equals(snapshot.bytes) && previous?.canonicalPath === snapshot.canonicalPath;
-    const sameText = owned.text === text;
+    // A checkpoint may have lost an on-disk blob after we first owned it.
+    // Rebuild only when the caller still has the exact baseline and draft.
+    if (options.rebuild && !this.owned.has(id)) throw new Error('The draft is not open for recovery repair.');
+    const disk = options.rebuild ? this.metadata(id) : null;
+    if (disk && disk.source !== source) throw new Error('The recovery record now belongs to another document.');
+    const sameBaseline = !options.rebuild && !!owned.bytes?.equals(snapshot.bytes) && previous?.canonicalPath === snapshot.canonicalPath;
+    const sameText = !options.rebuild && owned.text === text;
     if (previous && sameBaseline && sameText && previous.pending === pending && previous.source === source && previous.route === route) return;
     mkdirSync(this.directory, { recursive: true, mode: 0o700 });
     const created: string[] = [];

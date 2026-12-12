@@ -134,10 +134,11 @@ links; later edits may move the passage. Out-of-bounds ranges are reported.
 
 Select text in a local HTML report to reference its source. DocShelf highlights the blocks the selection spans, such as paragraphs, list items, headings, or table cells, with a faint tint and a bar along their left edge, and the footer shows their source lines with **Clear selection**. A copy button beside the first highlighted line copies the source reference and leaves the selection in place. A double- or triple-click that slips into the space below a block stops at that block instead of selecting the next one. The header's quote and link icons then copy that range, and switching to Source view selects the same lines. Right-click a block, or inside the selection, for the same **Copy DocShelf link**, **Copy source reference**, and **Reveal source** menu as Markdown, with **Copy** first when text is selected. This menu always uses Obsidian's own style, even with native menus on. Content that report scripts create falls back to the nearest element written in the file. This works with report scripts disabled, but not for published Claude Artifacts, which DocShelf does not serve.
 
-Use **Edit text** in a registered local HTML tab to open a static copy-edit view. Click or focus an outlined heading, paragraph, or caption and type right there. **Save** updates only the selected source text in the original UTF-8 HTML file; **Cancel** leaves the file as it was. Reading view still runs the original report under its existing settings. The edit preview does not run report scripts or load external styles or images, so it may look different.
+Use **Edit text** in a registered local HTML tab to open a static copy-edit view. Click or focus an outlined heading, paragraph, or caption and type right there. **Save** updates only the selected source text in the original UTF-8 HTML file. **Keep draft and close** saves a private recovery copy, and **Discard draft** closes the editor without keeping the draft pending. Neither action changes the original. Reading view still runs the original report under its existing settings. The edit preview does not run report scripts or load external styles or images, so it may look different.
 
-Only plain text with an exact source range is editable. Rich text, scripts, charts, generated sections and remote documents are not editable here. If a generator produces the file, edit the generator’s source to keep the change after a rebuild. If another app changes the original while you edit, DocShelf keeps the draft and does not overwrite the detected change. Reopen **Edit text** to review or copy recovered wording. Drafts and previous versions live in the plugin’s private recovery folder, not the shelf or source project.
+Only plain text with an exact source range is editable. Rich text, scripts, charts, generated sections and remote documents are not editable here. If a generator produces the file, edit the generator’s source to keep the change after a rebuild. DocShelf checks the current shelf before opening the editor or saving. If the original changed, it keeps the draft and does not overwrite the detected change. Reopen **Edit text** to review a matched draft. Drafts from 0.11.0 and drafts that no longer match the source are copy-only. To start fresh, copy any wording you want to keep, then choose **Discard draft**. Drafts and previous versions live in the plugin’s private recovery folder, not the shelf or source project.
 
+If draft storage fails, DocShelf blocks ordinary navigation and tab close while the latest text is still in the editor. Use **Retry draft storage** or **Copy draft wording**. A forced close or crash can still lose text entered after the last checkpoint. DocShelf Web does not edit originals.
 
 In an HTML report, the code icon in the document header switches to Source view and the book icon returns to the report. Read-only views show a compact footer only while lines are selected, report scripts are disabled, or a document cannot load.
 
@@ -210,7 +211,7 @@ The editor has no vault `TFile`: native text editing works, but features and
 plugins that require a vault file (backlinks, graph,
 vault file operations, Obsidian Sync) are not enabled for external documents.
 Relative document links still require registration; image embeds still use the
-explicit asset list. HTML and remote sources remain read-only.
+explicit asset list. Remote sources remain read-only. Local HTML uses its separate **Edit text** view.
 
 ## Search and remote sources
 
@@ -235,7 +236,7 @@ being reachable and allowing the public page to load.
 
 ## File access and network disclosure
 
-DocShelf reads explicitly registered files outside the vault so project-owned documents can stay in their original folders. Local Markdown editing writes to the registered original file after recovery and conflict checks. HTML, remote sources, and assets are read-only. The plugin also writes settings, private recovery records, and the shelf file when you add or remove entries; the first addition creates the shelf file if it does not exist.
+DocShelf reads explicitly registered files outside the vault so project-owned documents can stay in their original folders. Native Markdown editing and explicit HTML wording edits write to the registered original file after recovery and conflict checks. The HTML reading and Source views, remote sources, and assets are read-only. The plugin also writes settings, private recovery records, and the shelf file when you add or remove entries; the first addition creates the shelf file if it does not exist.
 
 Interactive HTML runs in a separate, nonpersistent Electron webview session
 with Node disabled, context isolation, sandboxing, and web security. It loads
@@ -314,5 +315,5 @@ MIT. URL and line-range helpers are shared with the web app through `@docshelf/c
 See the repository [security policy](../../SECURITY.md) and
 [plugin architecture](docs/architecture.md) for the file-access boundaries.
 
-[obsidian-download]: https://github.com/oliver-im/docshelf/releases/download/0.11.0/docshelf-0.11.0.zip
-[obsidian-release]: https://github.com/oliver-im/docshelf/releases/tag/0.11.0
+[obsidian-download]: https://github.com/oliver-im/docshelf/releases/download/0.11.1/docshelf-0.11.1.zip
+[obsidian-release]: https://github.com/oliver-im/docshelf/releases/tag/0.11.1

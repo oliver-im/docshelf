@@ -5,7 +5,7 @@ shelf and opens local Markdown in a `MarkdownView` subclass with `allowNoFile`.
 The host supplies its native editor and preview; DocShelf supplies external-file
 loading, saving, and recovery through the public view lifecycle. There are no
 fake `TFile`s, vault-index injection, copied notes, or patched host prototypes.
-HTML and remote sources retain read-only custom `ItemView`s.
+HTML and remote sources open in custom `ItemView`s. Local HTML has a separate, explicit **Edit text** mode. The live report and remote views are read-only.
 
 Local Markdown keeps source-reference selection inside the same native editor.
 A CodeMirror gutter marks document lines and the source ranges represented by
@@ -64,6 +64,8 @@ removed so new-tab links use this same path; script-created popups stay blocked.
 The session survives reloads of the same report. Changing the document's route
 or source identity allocates a new partition, so another report opened in that
 leaf cannot inherit its localStorage or saved capability URLs.
+
+The static text-edit preview runs without report scripts or asset loads. Only host controls can write. The editor rechecks shelf membership before reading and saving, and compares the canonical target, file identity, and bytes before saving. It checkpoints replacement wording with exact source spans and their original spelling. A recovered draft is editable only if the baseline and each current span match. Old ordinal-only drafts remain available as text, never as edits to apply.
 
 The installed Obsidian host additionally strips webview preloads, enforces Node
 and sandbox settings, and prevents non-HTTP(S) guest navigation. These are host

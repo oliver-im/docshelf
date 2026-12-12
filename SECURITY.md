@@ -57,7 +57,8 @@ but use different rendering and file-access boundaries.
   a deleted source or overwrite a detected conflict without review. Recovery
   reduces data-loss risk; the checks are not an atomic lock against other
   applications writing at exactly the same time.
-- Recovery records contain private baseline and draft text under the installed plugin's `recovery/` directory. They remain until removed by the user and must not be published. HTML, remote documents, and assets are read-only. The plugin also stores settings and writes the shelf file when the user adds or removes entries, creating it on the first addition.
+- The Obsidian **Edit text** mode writes eligible plain-text spans in registered local HTML. It checks live registration before opening and saving, checkpoints recovery, and verifies the canonical target, file identity, and baseline before writing. Its static preview cannot run report scripts or load assets. The HTML reading and Source views, remote documents, and assets remain read-only.
+- Recovery records contain private baseline and draft text under the installed plugin's `recovery/` directory. They must not be published. The plugin also stores settings and writes the shelf file when the user adds or removes entries, creating it on the first addition.
 - Local HTML runs in a sandboxed webview with Node disabled and a nonpersistent
   session separate from Obsidian. Changing the report's route or source identity
   creates a new partition; same-report reloads keep their browser storage.
