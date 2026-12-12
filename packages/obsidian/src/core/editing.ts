@@ -5,7 +5,7 @@ import { within } from './files';
 import { outsideWorkspace } from '../../../local/shelf.mjs';
 import { MAX_DOCUMENT_BYTES } from './types';
 
-export interface FileSnapshot { canonicalPath: string; bytes: Buffer }
+export interface FileSnapshot { canonicalPath: string; bytes: Buffer; identity?: { dev: number; ino: number } }
 export interface Recovery {
   version: 1;
   id: string;
@@ -68,7 +68,8 @@ export function readEditableFile(file: string, roots: string[]): FileSnapshot {
     const bytes = readHandle(fd);
     checkHandle(fd, file, canonicalPath, roots);
     editorText(bytes);
-    return { canonicalPath, bytes };
+    const { dev, ino } = fstatSync(fd);
+    return { canonicalPath, bytes, identity: { dev, ino } };
   } finally { closeSync(fd); }
 }
 
@@ -77,14 +78,20 @@ export function readEditableFile(file: string, roots: string[]): FileSnapshot {
  * share a lock with us; the checks are conflict detection, not a filesystem CAS.
  */
 export function saveEditableFile(file: string, roots: string[], baseline: FileSnapshot, text: string): FileSnapshot {
+  return saveEditableBytes(file, roots, baseline, encodeText(text, baseline.bytes));
+}
+
+export function saveEditableBytes(file: string, roots: string[], baseline: FileSnapshot, bytes: Buffer, strict = false): FileSnapshot {
+  if (bytes.length > MAX_DOCUMENT_BYTES) throw new Error('Document exceeds the 8 MB limit.');
   const canonicalPath = checkedPath(file, roots);
   if (canonicalPath !== baseline.canonicalPath) throw new Error('The source target changed. Reload it before saving.');
-  const bytes = encodeText(text, baseline.bytes);
   const fd = openSync(canonicalPath, constants.O_RDWR | constants.O_NOFOLLOW);
   try {
     checkHandle(fd, file, canonicalPath, roots);
+    const { dev, ino } = fstatSync(fd);
+    if (strict && (!baseline.identity || dev !== baseline.identity.dev || ino !== baseline.identity.ino)) throw new Error('The source file was replaced. Your edits have been kept.');
     const current = readHandle(fd);
-    if (!current.equals(baseline.bytes) && !current.equals(bytes)) throw new Error('The file changed outside this editor. Your edits have been kept.');
+    if (!current.equals(baseline.bytes) && (strict || !current.equals(bytes))) throw new Error('The file changed outside this editor. Your edits have been kept.');
     if (!current.equals(bytes)) {
       checkHandle(fd, file, canonicalPath, roots);
       let offset = 0;
@@ -98,7 +105,7 @@ export function saveEditableFile(file: string, roots: string[], baseline: FileSn
     }
     checkHandle(fd, file, canonicalPath, roots);
     if (!readHandle(fd).equals(bytes)) throw new Error('The file changed while saving. Your edits have been kept.');
-    return { canonicalPath, bytes };
+    return { canonicalPath, bytes, identity: { dev, ino } };
   } finally { closeSync(fd); }
 }
 

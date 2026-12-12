@@ -37,7 +37,7 @@ Bring project documents into Obsidian without copying them into your vault. Edit
 
 ## Browse HTML in either app
 
-Open HTML reports alongside your Markdown notes. Reports keep their own layout, styling, and interactive elements; both apps display them without editing the source file.
+Open HTML reports alongside your Markdown notes. Reports keep their own layout, styling, and interactive elements; both apps preserve the interactive reading view. In Obsidian, **Edit text** can update static wording in the original local file.
 
 ![The same HTML report displayed side by side in DocShelf Web (left) and DocShelf for Obsidian (right)](public/docshelf-html-comparison.svg)
 
@@ -120,5 +120,5 @@ To register documents manually, follow the [web app registration guide](https://
 
 MIT. Themes adapt Tokyo Night for Obsidian; the optional HTML theme also includes matcha.css. See the [third-party notices](https://github.com/oliver-im/docshelf/blob/main/THIRD_PARTY_NOTICES.md).
 
-[obsidian-download]: https://github.com/oliver-im/docshelf/releases/download/0.10.0/docshelf-0.10.0.zip
-[obsidian-release]: https://github.com/oliver-im/docshelf/releases/tag/0.10.0
+[obsidian-download]: https://github.com/oliver-im/docshelf/releases/download/0.11.0/docshelf-0.11.0.zip
+[obsidian-release]: https://github.com/oliver-im/docshelf/releases/tag/0.11.0

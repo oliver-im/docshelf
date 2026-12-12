@@ -40,6 +40,7 @@ export default class DocShelfPlugin extends Plugin {
   /** The shelf file does not exist yet. Adding creates it. */
   shelfMissing = false;
   recovery!: RecoveryStore;
+  htmlRecovery!: RecoveryStore;
   private watcher: FSWatcher | null = null;
   private eventWatcher: FSWatcher | null = null;
   private eventLog = '';
@@ -76,6 +77,7 @@ export default class DocShelfPlugin extends Plugin {
     const saved: unknown = await this.loadData();
     const data = saved && typeof saved === 'object' ? saved as Record<string, unknown> : {};
     this.recovery = new RecoveryStore(path.join(this.basePath(), this.manifest.dir!, 'recovery'));
+    this.htmlRecovery = new RecoveryStore(path.join(this.recovery.directory, 'html'));
     this.settings = {
       shelfPath: typeof data?.shelfPath === 'string' ? data.shelfPath : DEFAULT_SETTINGS.shelfPath,
       workspaceRoot: typeof data?.workspaceRoot === 'string' ? data.workspaceRoot : '',

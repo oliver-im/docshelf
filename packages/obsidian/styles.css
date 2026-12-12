@@ -138,3 +138,24 @@ button.docshelf-line-button.is-selected { color: var(--text-on-accent); backgrou
 .docshelf-shelf-tools { display: flex; align-items: center; gap: 6px; }
 .docshelf-shelf-tools .docshelf-search { flex: 1; min-width: 0; }
 .docshelf-shelf-tools > button { flex: 0 0 32px; height: 36px; }
+
+.docshelf-html-edit-host {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.docshelf-html-edit-toolbar {
+  flex: none;
+  padding: var(--size-4-2);
+}
+
+.docshelf-html-edit-toolbar [role="status"] {
+  flex: 1;
+  color: var(--text-muted);
+}
+
+.docshelf-html-edit-title { font-weight: var(--font-semibold); }
+.docshelf-html-edit-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: white; }
+.docshelf-html-edit-recovered { flex: 1; margin: var(--size-4-3); }
