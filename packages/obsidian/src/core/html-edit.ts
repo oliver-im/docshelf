@@ -42,17 +42,21 @@ export function htmlTextPreview(bytes: Buffer): HtmlTextPreview {
     return node.attrs.filter(a => !a.namespace && ['class', 'id', 'style', 'dir', 'lang', 'colspan', 'rowspan', 'alt'].includes(a.name))
       .map(a => ' ' + a.name + '="' + attr(a.value) + '"').join('');
   }
-  function render(node: Tree.Node, depth = 0): string {
+  function render(node: Tree.Node, depth = 0, allowEdit = true): string {
     if (depth > 100) return '';
     if (node.nodeName === '#text' && 'value' in node) return escapeText(node.value);
     if (!('tagName' in node) || node.namespaceURI !== htmlNamespace) return '';
     if (node.tagName === 'style') { collectStyle(node); return ''; }
     const tag = node.tagName;
     if (!previewTags.has(tag)) return '';
+    // A static fallback in a live region (or hidden/editable container) is not reliable report copy.
+    const canEdit = allowEdit && !node.attrs.some(a => ['aria-live', 'contenteditable', 'hidden', 'inert'].includes(a.name)
+      || (a.name === 'aria-hidden' && a.value.toLowerCase() === 'true')
+      || (a.name === 'role' && a.value.toLowerCase().split(/\s+/).some(role => ['alert', 'log', 'marquee', 'status', 'timer', 'progressbar'].includes(role))));
     const first = node.childNodes[0];
     const location = first?.sourceCodeLocation;
     let marker = '';
-    if (blocks.has(tag) && node.sourceCodeLocation?.startTag && node.sourceCodeLocation.endTag
+    if (canEdit && blocks.has(tag) && node.sourceCodeLocation?.startTag && node.sourceCodeLocation.endTag
         && node.childNodes.length === 1 && first && 'value' in first && first.value.trim() && location
         && location.startOffset === node.sourceCodeLocation.startTag.endOffset
         && location.endOffset === node.sourceCodeLocation.endTag.startOffset) {
@@ -64,7 +68,7 @@ export function htmlTextPreview(bytes: Buffer): HtmlTextPreview {
     }
     // The replica never loads report scripts, links, external styles, images, or forms.
     return '<' + tag + attrs(node) + marker + '>' + (voidTags.has(tag) ? '' :
-      node.childNodes.map(child => render(child, depth + 1)).join('') + '</' + tag + '>');
+      node.childNodes.map(child => render(child, depth + 1, canEdit)).join('') + '</' + tag + '>');
   }
   const content = body?.childNodes.map(node => render(node)).join('') ?? '';
   const markup = '<!doctype html><html' + (root ? attrs(root) : '') + '><head><meta charset="utf-8">'

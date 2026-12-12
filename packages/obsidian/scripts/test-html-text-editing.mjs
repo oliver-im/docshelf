@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export async function testHtmlTextEditing({ page, poll, workspace, shelfPath, shelf }) {
-  const original = '<!doctype html><meta charset="utf-8"><style>h2{color:teal}</style><h2>Same</h2><h2>Same</h2><p id="generated"></p><p>Keep <b>bold</b></p><script>document.querySelector("#generated").textContent = "Generated"</script>';
+  const original = '<!doctype html><meta charset="utf-8"><style>h2{color:teal}</style><h2>Same</h2><h2>Same</h2><p id="generated"></p><p role="status">Waiting for the chart</p><p>Keep <b>bold</b></p><script>document.querySelector("#generated").textContent = "Generated"</script>';
   const source = path.join(workspace, 'copy-edit.html');
   const route = 'examples/copy-edit.html';
   await writeFile(source, original);

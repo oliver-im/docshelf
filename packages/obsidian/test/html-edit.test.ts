@@ -20,7 +20,7 @@ test('edits only the selected duplicate wording, preserving BOM, mixed line endi
 test('the isolated static preview has no active elements, network URLs, source-provided markers or nested edit targets', () => {
   const preview = htmlTextPreview(Buffer.from(`<!doctype html><meta http-equiv="refresh" content="0; url=https://example.com/"><base href="https://example.com/"><link rel=stylesheet href="https://example.com/">
     <h2 onclick="x()" data-docshelf-edit-text="999">Fixed &lt;script&gt;</h2>
-    <p id="nested">Keep <em>emphasis</em></p><p id="dynamic"></p>
+    <p id="nested">Keep <em>emphasis</em></p><p id="dynamic"></p><section aria-live="polite"><p>Static fallback</p></section><p role="status">Waiting for report</p>
     <script>document.querySelector('#dynamic').textContent = 'Generated'</script>
     <a href="https://example.com/">link</a><img src="https://example.com/" onerror="x()">
     <iframe src="https://example.com/"></iframe><svg onload="x()"></svg><form action="https://example.com/"><input></form>`));
