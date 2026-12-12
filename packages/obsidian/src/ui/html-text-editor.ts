@@ -57,7 +57,7 @@ export class HtmlTextEditor {
       }
     } else {
       problem = this.editable?.preview.targets.length
-        ? 'Click an outlined passage to edit it.' : 'No editable plain-text headings, paragraphs, or captions.';
+        ? 'Click outlined wording or focus it and press Enter.' : 'No editable wording in the headings, paragraphs, or captions.';
     }
     const bar = host.createDiv({ cls: 'docshelf-toolbar docshelf-html-edit-toolbar' });
     bar.createSpan({ text: 'Edit text · static preview', cls: 'docshelf-html-edit-title' });
@@ -123,14 +123,19 @@ export class HtmlTextEditor {
         if (existing) { existing.focus(); return; }
         if (this.composing) return;
         const field = doc.adoptNode(createEl('textarea'));
-        field.rows = Math.max(1, Math.min(7, Math.ceil((this.changes.get(index) ?? target.text).length / 85)));
         field.setAttribute('aria-label', 'Edit wording');
         field.value = this.changes.get(index) ?? target.text;
+        const inline = element.tagName === 'SPAN';
+        if (inline) field.cols = Math.min(55, Math.max(12, field.value.length));
+        field.rows = Math.max(1, Math.min(7, Math.ceil(field.value.length / (inline ? field.cols : 85))));
+        const original = target.text.replace(/\r\n?/g, '\n');
+        let previous = field.value;
         let blurredWhileComposing = false;
         const update = () => {
-          if (this.disposed) return;
-          if (field.value === target.text) this.changes.delete(index);
-          else this.changes.set(index, field.value);
+          if (this.disposed || field.value === previous) return;
+          previous = field.value;
+          if (previous === original) this.changes.delete(index);
+          else this.changes.set(index, previous);
           this.updateControls();
           this.scheduleCheckpoint();
         };
@@ -142,6 +147,9 @@ export class HtmlTextEditor {
         field.addEventListener('compositionend', () => {
           this.composing = false;
           update();
+          this.updateControls();
+          // A scheduled checkpoint may have elapsed while the composition was active.
+          if (this.hasDraft) this.scheduleCheckpoint();
           if (blurredWhileComposing) this.host.win.setTimeout(() => {
             if (!this.disposed && !this.composing && field.parentElement === element && !field.matches(':focus')) closeField();
           }, 0);
@@ -162,7 +170,10 @@ export class HtmlTextEditor {
       };
       element.onclick = edit;
       element.onkeydown = event => {
-        if (event.target === element && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); edit(); }
+        if (event.target === element && !event.isComposing && !this.composing && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          edit();
+        }
       };
     }
   }
