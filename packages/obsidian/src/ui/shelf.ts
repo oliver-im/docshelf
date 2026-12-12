@@ -77,7 +77,7 @@ export class ShelfView extends ItemView {
     this.folderOrder = orderMap(state?.folderOrder);
     this.documentSort = state?.documentSort === 'last-modified' ? 'last-modified' : 'manual';
     if (this.canReorder) this.modifiedOrder = undefined;
-    if (this.sortSelect) this.sortSelect.value = this.documentSort;
+    this.updateSortControl();
     this.renderResults();
     await super.setState(value, result);
   }
@@ -93,26 +93,30 @@ export class ShelfView extends ItemView {
     });
     const tools = this.contentEl.createDiv({ cls: 'docshelf-shelf-tools' });
     const input = tools.createEl('input', { cls: 'docshelf-search', type: 'search', attr: { placeholder: 'Search documents…', 'aria-label': 'Search DocShelf' } });
+    const sortControl = tools.createDiv({ cls: 'clickable-icon docshelf-sort-control' });
+    const sortIcon = sortControl.createSpan({ attr: { 'aria-hidden': 'true' } });
+    setIcon(sortIcon, 'arrow-down-wide-narrow');
+    const sort = this.sortSelect = sortControl.createEl('select', { attr: {
+      'aria-label': 'Sort documents', 'aria-description': 'Search results stay in relevance order.',
+    } });
+    sort.createEl('option', { value: 'manual', text: 'Manual' });
+    sort.createEl('option', { value: 'last-modified', text: 'Last modified' });
+    this.updateSortControl();
+    sort.onchange = () => {
+      this.documentSort = sort.value === 'last-modified' ? 'last-modified' : 'manual';
+      if (this.canReorder) this.modifiedOrder = undefined;
+      this.updateSortControl();
+      this.orderMenu?.hide();
+      this.endDrag();
+      this.app.workspace.requestSaveLayout();
+      this.renderResults();
+    };
     const add = tools.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Add…', title: 'Add…', type: 'button' } });
     setIcon(add, 'plus');
     add.onclick = () => this.plugin.showAdd();
     input.value = this.query;
     input.addEventListener('input', () => { this.query = input.value; this.renderResults(); });
     input.addEventListener('keydown', event => { if (event.key === 'ArrowDown') { event.preventDefault(); this.results.querySelector<HTMLButtonElement>('button')?.focus(); } });
-    const sortLabel = this.contentEl.createEl('label', { cls: 'docshelf-sort' });
-    sortLabel.createSpan({ text: 'Sort documents' });
-    const sort = this.sortSelect = sortLabel.createEl('select', { cls: 'dropdown', attr: { 'aria-description': 'Search results stay in relevance order.' } });
-    sort.createEl('option', { value: 'manual', text: 'Manual' });
-    sort.createEl('option', { value: 'last-modified', text: 'Last modified' });
-    sort.value = this.documentSort;
-    sort.onchange = () => {
-      this.documentSort = sort.value === 'last-modified' ? 'last-modified' : 'manual';
-      if (this.canReorder) this.modifiedOrder = undefined;
-      this.orderMenu?.hide();
-      this.endDrag();
-      this.app.workspace.requestSaveLayout();
-      this.renderResults();
-    };
     this.status = this.contentEl.createDiv({ cls: 'docshelf-status', attr: { role: 'status', 'aria-live': 'polite' } });
     this.results = this.contentEl.createDiv({ cls: 'docshelf-results' });
     this.unsubscribe = this.plugin.subscribe(() => this.renderResults());
@@ -125,6 +129,14 @@ export class ShelfView extends ItemView {
     this.modifiedOrder = undefined;
     this.renderAfterDrag = false;
     this.endDrag();
+  }
+
+  private updateSortControl(): void {
+    const select = this.sortSelect;
+    if (!select) return;
+    select.value = this.documentSort;
+    select.title = `Sort documents: ${this.documentSort === 'manual' ? 'Manual' : 'Last modified'}`;
+    if (select.parentElement) select.parentElement.dataset.sort = this.documentSort;
   }
 
   private get canReorder(): boolean { return this.documentSort === 'manual'; }
