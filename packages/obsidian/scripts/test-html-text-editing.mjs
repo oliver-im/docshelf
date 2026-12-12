@@ -228,6 +228,31 @@ export async function testHtmlTextEditing({ page, poll, workspace, shelfPath, sh
     await start();
     assert.equal(await preview.locator('h2').first().textContent(), 'External change');
     assert.equal(await heading.textContent(), 'Latest wording after the old checkpoint');
+
+    // The new report read can stall after the checkpoint. A disposed editor
+    // must not still appear editable while the new report is loading.
+    await page.evaluate(({ leaf, route }) => {
+      const plugin = app.plugins.getPlugin('docshelf');
+      const read = plugin.readArtifact;
+      const blocked = new Promise(resolve => { leaf.releaseHtmlTestRead = resolve; });
+      plugin.readArtifact = async (...args) => { await blocked; return read.apply(plugin, args); };
+      leaf.pendingHtmlTestRead = plugin.openArtifact(plugin.catalog.artifacts.find(item => item.route === route), null, '', leaf, '?session=slow')
+        .finally(() => { plugin.readArtifact = read; });
+    }, { leaf, route });
+    try {
+      await poll(async () => (await state()).query === '?session=slow', 'The blocked report load did not begin.');
+      assert.equal(await root.locator('iframe[title="Static report text editor"]').count(), 0);
+      assert.match((await stored(source)).text, /Latest wording after the old checkpoint/);
+    } finally {
+      await page.evaluate(async leaf => {
+        leaf.releaseHtmlTestRead();
+        await leaf.pendingHtmlTestRead;
+        delete leaf.releaseHtmlTestRead;
+        delete leaf.pendingHtmlTestRead;
+      }, leaf);
+    }
+    await start();
+    assert.equal(await heading.textContent(), 'Latest wording after the old checkpoint');
     // A host-driven view close can bypass the tab and transition guards.
     await wording('Latest wording before host view close');
     await page.evaluate(async leaf => { await leaf.open(null); }, leaf);

@@ -275,8 +275,12 @@ export class DocumentView extends ItemView {
   }
 
   private closeTextEditor(forced = false): void {
-    this.textEditor?.dispose(forced);
+    if (!this.textEditor) return;
+    this.textEditor.dispose(forced);
     this.textEditor = undefined;
+    // Report loading is asynchronous. Do not leave the disposed controls
+    // accepting input that would not reach the already-closed draft.
+    this.clearContent();
   }
 
   private startTextEditor(): void {
