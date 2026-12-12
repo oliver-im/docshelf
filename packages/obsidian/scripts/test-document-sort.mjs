@@ -84,9 +84,12 @@ export async function testDocumentSort({ page, poll, shelfPath, workspace }) {
     await search.fill('Quincepriority');
     const searchResults = () => page.locator('.docshelf-search-result .docshelf-item-title').allTextContents();
     assert.deepEqual(await searchResults(), ['c-old.md', 'z-new.html']);
-    await page.locator('.docshelf-shelf-tools > button').focus();
+    await search.focus();
     await page.keyboard.press('Tab');
-    assert.equal(await sort.evaluate(el => el === document.activeElement), true, 'Tab must reach the sort choice.');
+    assert.equal(await sort.evaluate(el => el === document.activeElement), true, 'Tab from search must reach Sort documents.');
+    assert.equal(await sort.evaluate(el => el.parentElement.previousElementSibling?.matches('.docshelf-search')), true);
+    const [searchBox, sortBox] = await Promise.all([search.boundingBox(), sort.boundingBox()]);
+    assert.ok(searchBox && sortBox && Math.abs((searchBox.y + searchBox.height / 2) - (sortBox.y + sortBox.height / 2)) < 2 && sortBox.width <= 32, `Sort should fit the search row, got ${JSON.stringify({ searchBox, sortBox })}.`);
     await pick('l', 'last-modified');
     assert.deepEqual(await searchResults(), ['c-old.md', 'z-new.html'], 'Search relevance must take precedence over time.');
     assert.deepEqual(await shortcuts(), [], 'Pins must not bypass active search.');
