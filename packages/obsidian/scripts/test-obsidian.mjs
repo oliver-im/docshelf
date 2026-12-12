@@ -721,6 +721,10 @@ try {
   await poll(() => page.evaluate(() => !app.plugins.getPlugin('docshelf').error), 'The asset did not recover after being restored.');
   console.log('Missing assets do not block document refresh or search.');
 
+  // The live report comparison needs the script-enabled guest. The next test
+  // deliberately disables guest JavaScript for the rest of the suite.
+  await testHtmlTextEditing({ page, poll, workspace, shelfPath, shelf });
+
   await page.evaluate(async () => {
     const plugin = app.plugins.getPlugin('docshelf');
     await plugin.configure({ ...plugin.settings, runHtmlScripts: false });
@@ -774,7 +778,6 @@ try {
     }
     return second;
   } });
-  await testHtmlTextEditing({ page, poll, workspace, shelfPath, shelf });
   const origin = await page.evaluate(() => app.plugins.getPlugin('docshelf').server.origin);
   await page.evaluate(() => app.plugins.disablePlugin('docshelf'));
   await poll(async () => { try { await fetch(origin); return false; } catch { return true; } }, 'Loopback listener did not close on unload.');
