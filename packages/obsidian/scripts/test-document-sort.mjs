@@ -87,6 +87,15 @@ export async function testDocumentSort({ page, poll, shelfPath, workspace }) {
 
     await row('e-tie.md').dragTo(row('a-missing.md'), { targetPosition: { x: 20, y: 2 } });
     assert.deepEqual(await names(items), manual, 'Manual drag did not change the sibling order.');
+    const watchedRow = title => watchedItems.locator(':scope > .docshelf-item').filter({ hasText: title });
+    await watchedRow('z-folder.md').dragTo(watchedRow('a-folder.md'), { targetPosition: { x: 20, y: 2 } });
+    assert.deepEqual(await names(watchedItems), watchOrder, 'Manual drag must also work inside a watched folder.');
+    await pick('a', 'alphabetical');
+    assert.deepEqual(await names(items), alphabetical, 'Changing the mode must update already visible rows.');
+    assert.deepEqual(await names(watchedItems), ['a-folder.md', 'z-folder.md']);
+    await pick('m', 'manual');
+    assert.deepEqual(await names(items), manual, 'Switching back must restore saved root order.');
+    assert.deepEqual(await names(watchedItems), watchOrder, 'Switching back must restore saved folder order.');
     await poll(async () => (await savedState())?.state?.documentOrder?.[project]?.find(route => route.startsWith('sort/')) === 'sort/e-tie.html', 'The manual order did not save.');
     await pin('c-old.md');
     await pin('z-new.html');
@@ -161,7 +170,7 @@ export async function testDocumentSort({ page, poll, shelfPath, workspace }) {
 
     await pick('m', 'manual');
     assert.deepEqual(await names(items), manual, 'Switching back must restore the exact manual order.');
-    assert.deepEqual(await names(watchedItems), [...watchOrder].reverse());
+    assert.deepEqual(await names(watchedItems), watchOrder);
     assert.equal(await row('e-tie.md').getAttribute('draggable'), 'true');
     assert.equal(await readFile(shelfPath, 'utf8'), fixtureShelf, 'Sorting and ordering must not write the shared shelf.');
     console.log('Document sorting passed for Alphabetical, real mtimes, ties, unknown dates, sibling groups, pins, search, workspace persistence, external edits, Save, and restoring manual order.');
