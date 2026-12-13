@@ -90,10 +90,10 @@ export async function testDocumentSort({ page, poll, shelfPath, workspace }) {
     const watchedRow = title => watchedItems.locator(':scope > .docshelf-item').filter({ hasText: title });
     await watchedRow('z-folder.md').dragTo(watchedRow('a-folder.md'), { targetPosition: { x: 20, y: 2 } });
     assert.deepEqual(await names(watchedItems), watchOrder, 'Manual drag must also work inside a watched folder.');
-    await pick('a', 'alphabetical');
+    await sort.selectOption('alphabetical');
     assert.deepEqual(await names(items), alphabetical, 'Changing the mode must update already visible rows.');
     assert.deepEqual(await names(watchedItems), ['a-folder.md', 'z-folder.md']);
-    await pick('m', 'manual');
+    await sort.selectOption('manual');
     assert.deepEqual(await names(items), manual, 'Switching back must restore saved root order.');
     assert.deepEqual(await names(watchedItems), watchOrder, 'Switching back must restore saved folder order.');
     await poll(async () => (await savedState())?.state?.documentOrder?.[project]?.find(route => route.startsWith('sort/')) === 'sort/e-tie.html', 'The manual order did not save.');
