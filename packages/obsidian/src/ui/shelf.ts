@@ -32,7 +32,10 @@ const stringList = (value: unknown): string[] => Array.isArray(value) ? [...new 
 const orderMap = (value: unknown): Map<string, string[]> => new Map(value && typeof value === 'object' && !Array.isArray(value)
   ? Object.entries(value).map(([key, names]) => [key, stringList(names)]) : []);
 type FolderNode = Extract<DocumentTreeNode<Artifact>, { type: 'folder' }>;
-type DocumentSort = 'manual' | 'last-modified';
+const documentSortLabels = { manual: 'Manual', alphabetical: 'Alphabetical', 'last-modified': 'Last modified' } as const;
+type DocumentSort = keyof typeof documentSortLabels;
+const parseDocumentSort = (value: unknown): DocumentSort =>
+  value === 'alphabetical' || value === 'last-modified' ? value : 'manual';
 /** Keep the first folder's identity as its ordering key when single-folder rows merge or split. */
 const childKey = (node: FolderNode): string => node.orderKey;
 const siblingsKey = (project: string, parent: string): string => JSON.stringify([project, parent]);
@@ -75,8 +78,8 @@ export class ShelfView extends ItemView {
     this.projectOrder = stringList(state?.projectOrder);
     this.documentOrder = orderMap(state?.documentOrder);
     this.folderOrder = orderMap(state?.folderOrder);
-    this.documentSort = state?.documentSort === 'last-modified' ? 'last-modified' : 'manual';
-    if (this.canReorder) this.modifiedOrder = undefined;
+    this.documentSort = parseDocumentSort(state?.documentSort);
+    if (this.documentSort !== 'last-modified') this.modifiedOrder = undefined;
     this.updateSortControl();
     this.renderResults();
     await super.setState(value, result);
@@ -99,12 +102,11 @@ export class ShelfView extends ItemView {
     const sort = this.sortSelect = sortControl.createEl('select', { attr: {
       'aria-label': 'Sort documents', 'aria-description': 'Search results stay in relevance order.',
     } });
-    sort.createEl('option', { value: 'manual', text: 'Manual' });
-    sort.createEl('option', { value: 'last-modified', text: 'Last modified' });
+    for (const [value, text] of Object.entries(documentSortLabels)) sort.createEl('option', { value, text });
     this.updateSortControl();
     sort.onchange = () => {
-      this.documentSort = sort.value === 'last-modified' ? 'last-modified' : 'manual';
-      if (this.canReorder) this.modifiedOrder = undefined;
+      this.documentSort = parseDocumentSort(sort.value);
+      if (this.documentSort !== 'last-modified') this.modifiedOrder = undefined;
       this.updateSortControl();
       this.orderMenu?.hide();
       this.endDrag();
@@ -135,7 +137,7 @@ export class ShelfView extends ItemView {
     const select = this.sortSelect;
     if (!select) return;
     select.value = this.documentSort;
-    select.title = `Sort documents: ${this.documentSort === 'manual' ? 'Manual' : 'Last modified'}`;
+    select.title = `Sort documents: ${documentSortLabels[this.documentSort]}`;
     if (select.parentElement) select.parentElement.dataset.sort = this.documentSort;
   }
 
@@ -161,7 +163,7 @@ export class ShelfView extends ItemView {
     const searching = !!this.query.trim();
     const hits = searching ? this.plugin.search.search(this.query) : artifacts.map(artifact => ({ artifact, excerpt: '' }));
     const folders = this.plugin.documentFolders();
-    const modified = !searching && !this.canReorder ? this.browseModifiedOrder(folders) : undefined;
+    const modified = !searching && this.documentSort === 'last-modified' ? this.browseModifiedOrder(folders) : undefined;
     const searchStatus = searching ? (hits.length ? `${hits.length} result${hits.length === 1 ? '' : 's'}` : 'No matching documents.') : '';
     // Background refreshes must not shift the rows under a pointer or drag.
     this.status.setText(this.plugin.error || (this.plugin.loading && !this.plugin.catalog ? 'Loading documents…' : searchStatus));
@@ -173,7 +175,7 @@ export class ShelfView extends ItemView {
     // Collapsing a project updates its existing DOM directly. Include order
     // here, while setState explicitly invalidates restored collapse state.
     const unread = artifacts.filter(artifact => this.plugin.isUnread(artifact)).map(artifact => artifact.route);
-    const key = JSON.stringify([this.query, this.projectOrder, [...this.documentOrder], [...this.folderOrder], hits, artifacts.length, [...folders], this.plugin.catalog?.directories, this.plugin.shelfMissing && this.plugin.shelfPath(), unread, this.plugin.pinnedSources, this.plugin.pinnedFolders, this.plugin.pinnedProjects, modified?.key]);
+    const key = JSON.stringify([this.query, this.documentSort, this.projectOrder, [...this.documentOrder], [...this.folderOrder], hits, artifacts.length, [...folders], this.plugin.catalog?.directories, this.plugin.shelfMissing && this.plugin.shelfPath(), unread, this.plugin.pinnedSources, this.plugin.pinnedFolders, this.plugin.pinnedProjects, modified?.key]);
     if (key === this.renderedResults) return;
     this.renderedResults = key;
     this.results.empty();
@@ -301,7 +303,7 @@ export class ShelfView extends ItemView {
         else this.collapsedProjects.delete(project);
         this.app.workspace.requestSaveLayout();
       };
-      const ordered = modified?.projects.get(project) || this.orderedDocuments(project, documents.map(hit => hit.artifact));
+      const ordered = modified?.projects.get(project) || this.orderedDocuments(project, documents.map(hit => hit.artifact), this.documentSort === 'alphabetical');
       this.renderTree(items, project, this.plugin.projectTree(project, ordered), folders);
     }
   }
@@ -676,8 +678,9 @@ export class ShelfView extends ItemView {
     menu.showAtPosition({ x: bounds.left, y: bounds.bottom }, anchor.ownerDocument);
   }
 
-  private orderedDocuments(project: string, documents = (this.plugin.catalog?.artifacts || []).filter(artifact => artifact.project === project)): Artifact[] {
+  private orderedDocuments(project: string, documents = (this.plugin.catalog?.artifacts || []).filter(artifact => artifact.project === project), alphabeticalOnly = false): Artifact[] {
     const alphabetical = [...documents].sort(compareDocumentNames);
+    if (alphabeticalOnly) return alphabetical;
     const available = new Map(alphabetical.map(artifact => [artifact.route, artifact]));
     const order = this.documentOrder.get(project) || [];
     const saved = new Set(order);
