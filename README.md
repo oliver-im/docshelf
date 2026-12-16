@@ -1,19 +1,20 @@
 # DocShelf
 
-Browse Markdown and HTML documents across your projects.
+Review coding-agent reports, design docs, and specs across your repos without moving the originals. DocShelf brings your Markdown, HTML, and published Claude Artifacts into one shelf, with links to exact lines in Markdown.
+
+**[Try the live demo](https://oliver-im.github.io/docshelf/)** · **[Install for Obsidian](#install-the-obsidian-plugin)**
 
 [![Latest DocShelf for Obsidian release, including betas](https://img.shields.io/github/v/release/oliver-im/docshelf?include_prereleases&sort=semver&filter=%21v%2A&style=for-the-badge&label=Obsidian&labelColor=24283b&color=7045b3)](https://github.com/oliver-im/docshelf/releases) [![Download DocShelf for Obsidian ZIP](public/obsidian-download.svg)][obsidian-download]
 
 https://github.com/user-attachments/assets/c36997fb-03c5-4080-876f-6658b897e660
 
-*This showreel was made in one shot with Claude Opus 5.5.*
-
 ## Key features
 
 - **A shelf across projects.** Add files or folders where they live, and view their Markdown and HTML in Obsidian or in the browser. Folders are discovered recursively and update automatically.
-- **Links to exact passages.** Select Markdown source lines and copy a link to that document and line range. Links start with `obsidian://docshelf` for Obsidian or `https://shelf.localhost/` for the web app after local setup.
-
-**[DocShelf Web Demo](https://oliver-im.github.io/docshelf/?artifact=docshelf%2Freadme.html)**
+- **Pins and sorting.** In Obsidian, pin documents, folders, and projects for quick access. Sort documents within their groups by **Manual**, **Alphabetical**, or **Last modified**.
+- **Read and unread status.** Obsidian vaults using the same shelf in one local profile share read status. Use **Mark all as read** on a folder or project to clear its unread indicators at once. The browser keeps its own read status.
+- **Exact-line links and source references.** Select Markdown source lines and copy a permalink in either app. In Obsidian, select text in a local HTML report to copy a reference to the corresponding source lines.
+- **Edit in place with Obsidian.** Edit registered Markdown in the native editor or revise wording in local HTML reports, including link labels and emphasized text. Changes save to the originals; nothing moves into your vault.
 
 ## Why DocShelf?
 
@@ -31,13 +32,13 @@ Read Markdown, search across your local documents, and link to exact source line
 
 ### DocShelf for Obsidian
 
-Bring project documents into Obsidian without copying them into your vault. Edit local Markdown in the native editor, with changes saved to the original file, with conflict checks and recovery.
+Bring project documents into Obsidian without copying them into your vault. Edit local Markdown in the native editor or open a local HTML report in **Edit text** mode. Both save changes to the original file, check for conflicts, and protect unsaved work with recovery drafts.
 
-![DocShelf in Obsidian with source lines 13–15 selected, followed by a terminal prompt referencing those lines](public/docshelf-feedback.png)
+![DocShelf for Obsidian showing the project shelf and lines 11–13 selected in a Markdown PR review](public/docshelf-obsidian.png)
 
 ## Browse HTML in either app
 
-Open HTML reports alongside your Markdown notes. Reports keep their own layout, styling, and interactive elements; both apps preserve the interactive reading view. In Obsidian, **Edit text** can update static wording in the original local file.
+Open HTML reports alongside your Markdown notes. Reports keep their own layout, styling, and interactive elements in both apps. In Obsidian, **Edit text** can revise plain wording or wording inside and around inline formatting and links without changing the surrounding markup or link destinations. Scripts and generated content are not editable.
 
 ![The same HTML report displayed side by side in DocShelf Web (left) and DocShelf for Obsidian (right)](public/docshelf-html-comparison.svg)
 

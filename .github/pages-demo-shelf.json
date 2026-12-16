@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "artifacts": [
+    {
+      "project": "Checkout API",
+      "source": "docs/examples/agent-review.md",
+      "route": "examples/agent-review.html",
+      "title": "Checkout API · PR review",
+      "description": "Sample Markdown review of a checkout retry change, with findings you can link to."
+    },
+    {
+      "project": "Examples",
+      "source": "docs/examples/project-review.html",
+      "route": "examples/project-review.html",
+      "title": "Project review · HTML report",
+      "description": "See how a standalone HTML report keeps its own design inside DocShelf."
+    },
+    {
+      "project": "DocShelf",
+      "source": "README.md",
+      "route": "docshelf/readme.html",
+      "title": "DocShelf README",
+      "description": "DocShelf Web and the Obsidian plugin: features, setup, and the registration skill."
+    }
+  ]
+}

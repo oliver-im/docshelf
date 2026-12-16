@@ -157,7 +157,7 @@ The README shows [Web Markdown](https://github.com/oliver-im/docshelf/blob/main/
 
 `public/docshelf-html-comparison.svg` embeds both original HTML screenshots side by side at equal heights, separated by a transparent gap. When either capture changes, update its embedded JPEG data and dimensions in the SVG too. This keeps the README comparison borderless and compatible with Markdown renderers that omit raw HTML.
 
-The Web captures show only repository documents. Use `docs/screenshot-shelf.json` as the local shelf in a separate checkout, dark mode, and a wide internal-browser window with the `shelf.localhost` address visible. Hide the workspace sidebar and keep personal browser profiles, extension toolbars, bookmarks, and unrelated tabs out of the capture. For Markdown, open `?artifact=guides%2Fusage.html#L3-L8`; for HTML, open `?artifact=reports%2Fproject-review.html`. Use the configured loopback address and preserve existing proxy routes. The production Pages shelf remains README-only.
+The Web captures show only repository documents. Use `docs/screenshot-shelf.json` as the local shelf in a separate checkout, dark mode, and a wide internal-browser window with the `shelf.localhost` address visible. Hide the workspace sidebar and keep personal browser profiles, extension toolbars, bookmarks, and unrelated tabs out of the capture. For Markdown, open `?artifact=guides%2Fusage.html#L3-L8`; for HTML, open `?artifact=reports%2Fproject-review.html`. Use the configured loopback address and preserve existing proxy routes. The public Pages demo uses the separate `.github/pages-demo-shelf.json`.
 
 The Obsidian image uses Tokyo Night 1.1.6 in dark mode. To recreate it, install
 the plugin and theme in a disposable vault named **DocShelf demo**, using copies

@@ -266,11 +266,6 @@ that provides production search, source updates, and macOS Finder actions.
 
 ## GitHub Pages demo
 
-Pushes to `main` rebuild the public demo from the README. The Pages workflow
-copies `.github/pages-shelf.json` to the ignored local shelf for the build and
-sets `DOCSHELF_SITE`, `DOCSHELF_BASE`, and `DOCSHELF_LIVE_UPDATES=false`.
-Only the README registered by that shelf is published as a document. Static
-assets in `public/`, including the sample screenshot, are also published;
-machine-local registrations and neighboring project files are excluded.
-Visitors can use the plus button to import supported public links in their own
-browser. A fork can register its own documents in the Pages shelf.
+Pushes to `main` rebuild the public demo. The Pages workflow copies `.github/pages-demo-shelf.json` to the ignored local shelf for the build and sets `DOCSHELF_SITE`, `DOCSHELF_BASE`, and `DOCSHELF_LIVE_UPDATES=false`. It publishes the sample Markdown review, the sample HTML report, and the README, plus static assets in `public/`. Machine-local registrations and neighboring project files are excluded. Local setup still uses the README-only `.github/pages-shelf.json`.
+
+Visitors can use the plus button to import supported public links in their own browser. A fork can register its own documents in the Pages demo shelf.
