@@ -1,6 +1,8 @@
 # DocShelf
 
-Browse Markdown and HTML documents across your projects.
+Review coding-agent reports, design docs, and specs across your repos without moving the originals. DocShelf brings your Markdown, HTML, and published Claude Artifacts into one shelf, with links to exact lines in Markdown.
+
+**[Try the live demo](https://oliver-im.github.io/docshelf/)** · **[Install for Obsidian](#install-the-obsidian-plugin)**
 
 [![Latest DocShelf for Obsidian release, including betas](https://img.shields.io/github/v/release/oliver-im/docshelf?include_prereleases&sort=semver&filter=%21v%2A&style=for-the-badge&label=Obsidian&labelColor=24283b&color=7045b3)](https://github.com/oliver-im/docshelf/releases) [![Download DocShelf for Obsidian ZIP](public/obsidian-download.svg)][obsidian-download]
 
@@ -12,8 +14,6 @@ https://github.com/user-attachments/assets/c36997fb-03c5-4080-876f-6658b897e660
 
 - **A shelf across projects.** Add files or folders where they live, and view their Markdown and HTML in Obsidian or in the browser. Folders are discovered recursively and update automatically.
 - **Links to exact passages.** Select Markdown source lines and copy a link to that document and line range. Links start with `obsidian://docshelf` for Obsidian or `https://shelf.localhost/` for the web app after local setup.
-
-**[DocShelf Web Demo](https://oliver-im.github.io/docshelf/?artifact=docshelf%2Freadme.html)**
 
 ## Why DocShelf?
 

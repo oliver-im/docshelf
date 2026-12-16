@@ -34,8 +34,8 @@ jobs:
 
       - run: npm ci
 
-      - name: Register the README demo
-        run: cp .github/pages-shelf.json shelf.local.json
+      - name: Register the public demo shelf
+        run: cp .github/pages-demo-shelf.json shelf.local.json
 
       - run: npm test
 
