@@ -13,7 +13,8 @@ https://github.com/user-attachments/assets/c36997fb-03c5-4080-876f-6658b897e660
 ## Key features
 
 - **A shelf across projects.** Add files or folders where they live, and view their Markdown and HTML in Obsidian or in the browser. Folders are discovered recursively and update automatically.
-- **Links to exact passages.** Select Markdown source lines and copy a link to that document and line range. Links start with `obsidian://docshelf` for Obsidian or `https://shelf.localhost/` for the web app after local setup.
+- **Exact-line permalinks.** Select Markdown source lines and copy a permalink to that exact passage in Obsidian or the browser, ready to share in a review.
+- **Edit in place with Obsidian.** Open registered Markdown directly in Obsidian’s native editor, or use **Edit text** to revise static wording in a local HTML report. Changes save to the originals; nothing moves into your vault.
 
 ## Why DocShelf?
 
