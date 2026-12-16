@@ -8,13 +8,13 @@ Review coding-agent reports, design docs, and specs across your repos without mo
 
 https://github.com/user-attachments/assets/c36997fb-03c5-4080-876f-6658b897e660
 
-*This showreel was made in one shot with Claude Opus 5.5.*
-
 ## Key features
 
 - **A shelf across projects.** Add files or folders where they live, and view their Markdown and HTML in Obsidian or in the browser. Folders are discovered recursively and update automatically.
-- **Exact-line permalinks.** Select Markdown source lines and copy a permalink to that exact passage in Obsidian or the browser, ready to share in a review.
-- **Edit in place with Obsidian.** Open registered Markdown directly in Obsidian’s native editor, or use **Edit text** to revise static wording in a local HTML report. Changes save to the originals; nothing moves into your vault.
+- **Pins and sorting.** In Obsidian, pin documents, folders, and projects for quick access. Sort documents within their groups by **Manual**, **Alphabetical**, or **Last modified**.
+- **Read and unread status.** Obsidian vaults using the same shelf in one local profile share read status. Use **Mark all as read** on a folder or project to clear its unread indicators at once. The browser keeps its own read status.
+- **Exact-line links and source references.** Select Markdown source lines and copy a permalink in either app. In Obsidian, select text in a local HTML report to copy a reference to the corresponding source lines.
+- **Edit in place with Obsidian.** Edit registered Markdown in the native editor or revise wording in local HTML reports, including link labels and emphasized text. Changes save to the originals; nothing moves into your vault.
 
 ## Why DocShelf?
 
@@ -32,13 +32,13 @@ Read Markdown, search across your local documents, and link to exact source line
 
 ### DocShelf for Obsidian
 
-Bring project documents into Obsidian without copying them into your vault. Edit local Markdown in the native editor, with changes saved to the original file, with conflict checks and recovery.
+Bring project documents into Obsidian without copying them into your vault. Edit local Markdown in the native editor or open a local HTML report in **Edit text** mode. Both save changes to the original file, check for conflicts, and protect unsaved work with recovery drafts.
 
-![DocShelf in Obsidian with source lines 13–15 selected, followed by a terminal prompt referencing those lines](public/docshelf-feedback.png)
+![DocShelf for Obsidian showing the project shelf and lines 11–13 selected in a Markdown PR review](public/docshelf-obsidian.png)
 
 ## Browse HTML in either app
 
-Open HTML reports alongside your Markdown notes. Reports keep their own layout, styling, and interactive elements; both apps preserve the interactive reading view. In Obsidian, **Edit text** can update static wording in the original local file.
+Open HTML reports alongside your Markdown notes. Reports keep their own layout, styling, and interactive elements in both apps. In Obsidian, **Edit text** can revise plain wording or wording inside and around inline formatting and links without changing the surrounding markup or link destinations. Scripts and generated content are not editable.
 
 ![The same HTML report displayed side by side in DocShelf Web (left) and DocShelf for Obsidian (right)](public/docshelf-html-comparison.svg)
 
