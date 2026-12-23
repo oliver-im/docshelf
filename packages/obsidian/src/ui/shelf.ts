@@ -92,7 +92,9 @@ export class ShelfView extends ItemView {
     this.registerDomEvent(this.contentEl, 'contextmenu', event => {
       if (event.defaultPrevented || (event.target as HTMLElement).closest('input, textarea, select')) return;
       event.preventDefault();
-      new Menu().addItem(item => item.setTitle('Add…').setIcon('plus').onClick(() => this.plugin.showAdd())).showAtMouseEvent(event);
+      const menu = new Menu();
+      this.addCreationActions(menu, '');
+      menu.showAtMouseEvent(event);
     });
     const tools = this.contentEl.createDiv({ cls: 'docshelf-shelf-tools' });
     const input = tools.createEl('input', { cls: 'docshelf-search', type: 'search', attr: { placeholder: 'Search documents…', 'aria-label': 'Search DocShelf' } });
@@ -116,6 +118,9 @@ export class ShelfView extends ItemView {
     const add = tools.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Add…', title: 'Add…', type: 'button' } });
     setIcon(add, 'plus');
     add.onclick = () => this.plugin.showAdd();
+    const create = tools.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Create blank file…', title: 'Create blank file…', type: 'button' } });
+    setIcon(create, 'file-plus');
+    create.onclick = () => this.plugin.showCreate();
     input.value = this.query;
     input.addEventListener('input', () => { this.query = input.value; this.renderResults(); });
     input.addEventListener('keydown', event => { if (event.key === 'ArrowDown') { event.preventDefault(); this.results.querySelector<HTMLButtonElement>('button')?.focus(); } });
@@ -147,7 +152,7 @@ export class ShelfView extends ItemView {
     const catalog = this.plugin.catalog;
     if (!catalog) { this.modifiedOrder = undefined; return; }
     if (this.modifiedOrder?.catalog !== catalog) {
-      const projects = modifiedDocumentOrder(catalog, folders);
+      const projects = modifiedDocumentOrder({ ...catalog, artifacts: this.plugin.visibleArtifacts }, folders);
       // Compare actual sibling order, not timestamps. A touch that does not
       // move a row should not recreate the shelf or disturb focus.
       this.modifiedOrder = { catalog, projects, key: JSON.stringify([...projects.values()].map(documents => documents.map(artifact => artifact.route))) };
@@ -159,7 +164,8 @@ export class ShelfView extends ItemView {
     if (!this.results) return;
     // A file watcher refresh must not remove the element being dragged.
     if (this.draggedProject !== null || this.draggedDocument !== null || this.draggedFolder !== null) { this.renderAfterDrag = true; return; }
-    const artifacts = this.plugin.catalog?.artifacts || [];
+    const artifacts = this.plugin.visibleArtifacts;
+    const missing = (this.plugin.catalog?.artifacts || []).filter(artifact => artifact.missing);
     const searching = !!this.query.trim();
     const hits = searching ? this.plugin.search.search(this.query) : artifacts.map(artifact => ({ artifact, excerpt: '' }));
     const folders = this.plugin.documentFolders();
@@ -175,11 +181,11 @@ export class ShelfView extends ItemView {
     // Collapsing a project updates its existing DOM directly. Include order
     // here, while setState explicitly invalidates restored collapse state.
     const unread = artifacts.filter(artifact => this.plugin.isUnread(artifact)).map(artifact => artifact.route);
-    const key = JSON.stringify([this.query, this.documentSort, this.projectOrder, [...this.documentOrder], [...this.folderOrder], hits, artifacts.length, [...folders], this.plugin.catalog?.directories, this.plugin.shelfMissing && this.plugin.shelfPath(), unread, this.plugin.pinnedSources, this.plugin.pinnedFolders, this.plugin.pinnedProjects, modified?.key]);
+    const key = JSON.stringify([this.query, this.documentSort, this.projectOrder, [...this.documentOrder], [...this.folderOrder], hits, artifacts.length, missing, [...folders], this.plugin.catalog?.directories, this.plugin.shelfMissing && this.plugin.shelfPath(), unread, this.plugin.pinnedSources, this.plugin.pinnedFolders, this.plugin.pinnedProjects, modified?.key]);
     if (key === this.renderedResults) return;
     this.renderedResults = key;
     this.results.empty();
-    if (!artifacts.length && !this.plugin.catalog?.directories?.length) { this.renderEmptyShelf(); return; }
+    if (!artifacts.length && !missing.length && !this.plugin.catalog?.directories?.length) { this.renderEmptyShelf(); return; }
     if (searching && !hits.length) { this.results.createEl('p', { text: 'Try a title, project, or phrase from the content.', cls: 'docshelf-empty' }); return; }
     if (searching) {
       for (const hit of hits) this.renderItem(this.results, hit, true, folders.get(hit.artifact.route) || []);
@@ -224,7 +230,7 @@ export class ShelfView extends ItemView {
       if (!groups.has(project)) groups.set(project, []);
       groups.get(project)!.push(hit);
     }
-    for (const directory of this.plugin.catalog?.directories || []) if (!groups.has(directory.project)) groups.set(directory.project, []);
+    for (const entry of [...missing, ...(this.plugin.catalog?.directories || [])]) if (!groups.has(entry.project)) groups.set(entry.project, []);
     for (const project of this.orderedProjects(groups.keys())) {
       const documents = groups.get(project)!;
       const group = this.results.createDiv({ cls: 'docshelf-project' });
@@ -305,6 +311,18 @@ export class ShelfView extends ItemView {
       };
       const ordered = modified?.projects.get(project) || this.orderedDocuments(project, documents.map(hit => hit.artifact), this.documentSort === 'alphabetical');
       this.renderTree(items, project, this.plugin.projectTree(project, ordered), folders);
+      const unavailable = missing.filter(artifact => artifact.project === project);
+      if (unavailable.length) {
+        const details = items.createEl('details', { cls: 'docshelf-unavailable' });
+        details.createEl('summary', { cls: 'docshelf-muted', text: `${unavailable.length} unavailable` });
+        for (const artifact of unavailable) {
+          const row = details.createDiv({ cls: 'docshelf-unavailable-row' });
+          row.createSpan({ text: artifact.title, cls: 'docshelf-muted' });
+          const remove = row.createEl('button', { cls: 'clickable-icon', attr: { type: 'button', 'aria-label': `Remove unavailable ${artifact.title} from shelf`, title: 'Remove from shelf…' } });
+          setIcon(remove, 'x');
+          remove.onclick = () => this.plugin.showRemove({ artifact });
+        }
+      }
     }
   }
 
@@ -315,6 +333,7 @@ export class ShelfView extends ItemView {
     setIcon(add.createSpan({ cls: 'docshelf-button-icon', attr: { 'aria-hidden': 'true' } }), 'plus');
     add.createSpan({ text: 'Add files or folders' });
     add.onclick = () => this.plugin.showAdd();
+    empty.createEl('button', { text: 'Create blank file…', cls: 'docshelf-empty-link', attr: { type: 'button' } }).onclick = () => this.plugin.showCreate();
     empty.createEl('button', { text: 'Use an existing shelf…', cls: 'docshelf-empty-link', attr: { type: 'button' } }).onclick = () => this.plugin.showSettings();
     if (this.plugin.shelfMissing) empty.createEl('p', { text: `Adding creates ${displayPath(this.plugin.shelfPath())}`, cls: 'docshelf-empty-note' });
   }
@@ -615,15 +634,20 @@ export class ShelfView extends ItemView {
   private createMenu(project: string): Menu {
     this.orderMenu?.hide();
     const menu = this.orderMenu = new Menu().setUseNativeMenu(false);
-    menu.addItem(item => item.setTitle('Add…').setIcon('plus').onClick(() => this.plugin.showAdd(project)));
+    this.addCreationActions(menu, project);
     menu.addSeparator();
     return menu;
+  }
+
+  private addCreationActions(menu: Menu, project: string): void {
+    menu.addItem(item => item.setTitle('Add…').setIcon('plus').onClick(() => this.plugin.showAdd(project)));
+    menu.addItem(item => item.setTitle('Create blank file…').setIcon('file-plus').onClick(() => this.plugin.showCreate(project)));
   }
 
   private addMarkAllReadAction(menu: Menu, project: string, folder?: string): void {
     const documents = () => {
       const folders = folder ? this.plugin.documentFolders() : undefined;
-      return (this.plugin.catalog?.artifacts || []).filter(artifact => artifact.project === project
+      return this.plugin.visibleArtifacts.filter(artifact => artifact.project === project
         && (!folder || folders?.get(artifact.route)?.some(segment => segment.key === folder)));
     };
     menu.addItem(item => item.setTitle('Mark all as read').setIcon('check-check')
@@ -678,7 +702,7 @@ export class ShelfView extends ItemView {
     menu.showAtPosition({ x: bounds.left, y: bounds.bottom }, anchor.ownerDocument);
   }
 
-  private orderedDocuments(project: string, documents = (this.plugin.catalog?.artifacts || []).filter(artifact => artifact.project === project), alphabeticalOnly = false): Artifact[] {
+  private orderedDocuments(project: string, documents = this.plugin.visibleArtifacts.filter(artifact => artifact.project === project), alphabeticalOnly = false): Artifact[] {
     const alphabetical = [...documents].sort(compareDocumentNames);
     if (alphabeticalOnly) return alphabetical;
     const available = new Map(alphabetical.map(artifact => [artifact.route, artifact]));
@@ -688,7 +712,14 @@ export class ShelfView extends ItemView {
   }
 
   private saveDocumentOrder(project: string, order: string[], focusRoute: string): void {
-    if (order.length) this.documentOrder.set(project, order);
+    // Replace visible slots only. Temporarily unavailable registrations retain
+    // their positions in the complete manual order when they return.
+    const all = this.orderedDocuments(project, (this.plugin.catalog?.artifacts || []).filter(artifact => artifact.project === project));
+    const visible = all.filter(artifact => !artifact.missing).map(artifact => artifact.route);
+    if (visible.length !== order.length || new Set(order).size !== order.length || visible.some(route => !order.includes(route))) return;
+    const next = [...order];
+    const merged = all.map(artifact => artifact.missing ? artifact.route : next.shift()!);
+    if (merged.length) this.documentOrder.set(project, merged);
     else this.documentOrder.delete(project);
     this.app.workspace.requestSaveLayout();
     this.renderResults();

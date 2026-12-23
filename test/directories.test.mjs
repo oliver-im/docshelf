@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chmod, lstat, mkdir, realpath, readFile, writeFile, rename, rm, symlink } from 'node:fs/promises';
+import { chmod, lstat, stat, mkdir, realpath, readFile, writeFile, rename, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -272,6 +272,20 @@ test('immediate addition commits its preparation while protecting concurrent she
   await assert.rejects(commitAddition(prepared), /shelf changed/);
   assert.equal(await readFile(f.shelfPath, 'utf8'), edited);
   assert.equal(await readFile(path.join(f.base, 'docs/one.md'), 'utf8'), '# First document\n');
+});
+
+test('a created file cannot be registered as a replacement watched folder', async t => {
+  const f = await fixture(t);
+  const file = path.join(f.base, 'new.md');
+  await writeFile(file, '');
+  const { dev, ino } = await stat(file);
+  const expected = { path: file, dev, ino };
+  const options = { ...f, sources: [file], project: 'New' };
+  await rename(file, path.join(f.base, 'original.md'));
+  await mkdir(file);
+  await writeFile(path.join(file, 'unexpected.md'), '# Not selected');
+  await assert.rejects(prepareAddition(options, expected), /newly created file changed/);
+  await assert.rejects(readFile(f.shelfPath), { code: 'ENOENT' });
 });
 
 test('folder watches detect membership changes, empty folders, and restoration', { timeout: 20000 }, async t => {

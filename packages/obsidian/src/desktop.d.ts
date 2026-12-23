@@ -2,6 +2,7 @@
 declare module 'electron' {
   export const shell: {
     showItemInFolder(path: string): void;
+    trashItem(path: string): Promise<void>;
     openExternal(url: string): Promise<void>;
   };
   export const webFrame: {
@@ -11,6 +12,7 @@ declare module 'electron' {
 
 declare module '@electron/remote' {
   export const dialog: {
+    showSaveDialog(options: { title: string; buttonLabel: string; defaultPath: string; filters: { name: string; extensions: string[] }[] }): Promise<{ canceled: boolean; filePath?: string }>;
     showOpenDialog(options: { title: string; buttonLabel: string; properties: string[]; defaultPath: string }): Promise<{ canceled: boolean; filePaths: string[] }>;
   };
   export const webContents: {

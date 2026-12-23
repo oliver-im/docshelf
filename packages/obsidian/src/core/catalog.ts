@@ -2,7 +2,7 @@ import path from 'node:path';
 import { homedir } from 'node:os';
 import { realpath, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { canonicalFileInfo, readBoundedFile } from './files';
+import { canonicalFileInfo, isMissingFile, readBoundedFile } from './files';
 import { parseClaudeArtifactUrl } from '@docshelf/core/claude-artifacts';
 import { parseGitHubMarkdownUrl } from '@docshelf/core/github-markdown';
 import { distinctTitle } from '@docshelf/core/directories';
@@ -48,11 +48,11 @@ interface CatalogOptions { allowUnavailableFiles?: boolean }
 
 // Runtime catalogs retain unavailable registrations so healthy documents can
 // still refresh and the watcher can detect recovery. Validation stays strict.
-async function registeredFile(file: string, roots: string[], options: CatalogOptions) {
+async function registeredFile(file: string, roots: string[], options: CatalogOptions, onMissing?: () => void) {
   try { return await canonicalFileInfo(file, roots); }
   catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (options.allowUnavailableFiles && ['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes(code || '')) return undefined;
+    if (options.allowUnavailableFiles && ['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM'].includes(code || '')) { if (isMissingFile(error)) onMissing?.(); return undefined; }
     throw error;
   }
 }
@@ -103,9 +103,10 @@ export async function loadCatalog(shelfPath: string, configuredRoot?: string, op
       const sourcePath = path.resolve(shelfDirectory, entry.source);
       const discoveryRoot = typeof input.discoveryRoot === 'string' ? input.discoveryRoot : undefined;
       const directoryId = typeof input.directoryId === 'string' ? input.directoryId : undefined;
-      const file = await registeredFile(sourcePath, discoveryRoot ? [discoveryRoot] : roots, options);
+      let missing = false;
+      const file = await registeredFile(sourcePath, discoveryRoot ? [discoveryRoot] : roots, options, () => { missing = true; });
       if (file) modifiedTimes.set(entry.route, file.info.mtimeMs);
-      artifact = { ...entry, id, sourcePath, canonicalPath: file?.path, kind: ['.md', '.markdown'].includes(extension) ? 'markdown' : 'html', ...(discoveryRoot ? { discoveryRoot, directoryId } : {}) };
+      artifact = { ...entry, id, sourcePath, canonicalPath: file?.path, ...(missing ? { missing: true } : {}), kind: ['.md', '.markdown'].includes(extension) ? 'markdown' : 'html', ...(discoveryRoot ? { discoveryRoot, directoryId } : {}) };
     }
     const identity = sourceIdentity(artifact);
     if (sources.has(identity)) throw new Error(`Duplicate source: ${entry.source}`);

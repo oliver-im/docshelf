@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, symlink, unlink, rm, realpath } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, symlink, unlink, rm, realpath, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { documentLabel, loadCatalog, sourceIdentity } from '../src/core/catalog';
-import { readBoundedFile } from '../src/core/files';
+import { createBlankFile, readBoundedFile, trashCandidate } from '../src/core/files';
 import { createPermalink, parseProtocol, parseRange, checkRange } from '../src/core/protocol';
 import { renderMarkdown, sourceLines } from '../src/core/markdown';
 import { searchContent } from '../src/core/search-text';
@@ -90,6 +90,8 @@ test('runtime catalogs retain unavailable files while validation and reads stay 
   assert.equal(catalog.artifacts.length, 2);
   assert.deepEqual(catalog.artifacts[0].assets, ['missing.svg']);
   assert.equal(catalog.artifacts[1].sourcePath, missingSource);
+  assert.equal(catalog.artifacts[1].missing, true);
+  assert.equal(catalog.artifacts[0].missing, undefined);
   assert.equal(catalog.artifacts[1].canonicalPath, undefined);
   assert.match((await readBoundedFile(f.source, catalog.roots, 100)).toString(), /Outside the vault/);
   await assert.rejects(readBoundedFile(missingSource, catalog.roots, 100), { code: 'ENOENT' });
@@ -98,6 +100,7 @@ test('runtime catalogs retain unavailable files while validation and reads stay 
   await writeFile(missingAsset, '<svg xmlns="http://www.w3.org/2000/svg"/>');
   const restored = await loadCatalog(f.shelfPath, f.workspace);
   assert.equal(restored.artifacts[1].id, catalog.artifacts[1].id);
+  assert.equal(restored.artifacts[1].missing, undefined);
   assert.equal(restored.artifacts[1].canonicalPath, await realpath(missingSource));
 
   const outside = path.join(f.root, 'secret.md');
@@ -175,4 +178,33 @@ test('sidebar labels lead with filenames and keep only informative titles', () =
   assert.deepEqual(documentLabel({ kind: 'html', source: 'docs/project-review.html', title: 'Project review' }), { name: 'project-review.html', title: '' });
   assert.deepEqual(documentLabel({ kind: 'github', source: 'https://github.com/owner/repo/blob/main/docs/My%20Guide.md', title: 'Setup' }), { name: 'My Guide.md', title: 'Setup' });
   assert.deepEqual(documentLabel({ kind: 'claude', source: 'https://claude.ai/public/artifacts/00000000-0000-4000-8000-000000000000', title: 'Report' }), { name: 'Report', title: '' });
+});
+
+test('blank creation is exclusive and rejects unsupported or out-of-workspace paths', async t => {
+  const f = await fixture(); t.after(f.cleanup);
+  const roots = [await realpath(f.workspace)];
+  const file = path.join(f.workspace, 'New document.md');
+  assert.equal((await createBlankFile(file, roots)).path, path.join(roots[0], 'New document.md'));
+  assert.equal(await readFile(file, 'utf8'), '');
+  await writeFile(file, 'existing text');
+  await assert.rejects(createBlankFile(file, roots), { code: 'EEXIST' });
+  assert.equal(await readFile(file, 'utf8'), 'existing text');
+  await assert.rejects(createBlankFile(path.join(f.workspace, 'other.txt'), roots), /Markdown or HTML/);
+  await symlink(f.root, path.join(f.workspace, 'outside'));
+  await assert.rejects(createBlankFile(path.join(f.workspace, 'outside', 'unsafe.md'), roots), /outside/i);
+  await assert.rejects(readFile(path.join(f.root, 'unsafe.md')), { code: 'ENOENT' });
+});
+
+test('a trash preview rejects symlinks and differs after replacement or edits', async t => {
+  const f = await fixture(); t.after(f.cleanup);
+  const roots = [await realpath(f.workspace)];
+  const before = await trashCandidate(f.source, roots);
+  await writeFile(f.source, 'changed content');
+  assert.notEqual((await trashCandidate(f.source, roots)).revision, before.revision);
+  const link = path.join(f.workspace, 'link.md');
+  await symlink(f.source, link);
+  await assert.rejects(trashCandidate(link, roots), /ordinary local file/);
+  const outside = path.join(f.root, 'outside.md');
+  await writeFile(outside, 'outside');
+  await assert.rejects(trashCandidate(outside, roots), /outside/i);
 });

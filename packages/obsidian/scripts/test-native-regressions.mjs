@@ -98,7 +98,7 @@ export async function testNativeRegressions({ page, poll, workspace, replacePlug
   // even when the restored disk contents match the original baseline.
   await rm(file);
   await page.evaluate(() => app.plugins.getPlugin('docshelf').refresh());
-  await poll(async () => (await state()).problem.includes('ENOENT'), 'The recovered pane did not observe the missing file.');
+  await poll(async () => /ENOENT|file is unavailable/i.test((await state()).problem), 'The recovered pane did not observe the missing file.');
   await writeFile(file, base);
   await page.evaluate(() => app.plugins.getPlugin('docshelf').refresh());
   await poll(async () => (await state()).problem.includes('Recovered unsaved edits'), 'Recovery review intent was lost after a transient error.');

@@ -38,9 +38,9 @@ export async function testDocumentSort({ page, poll, shelfPath, workspace }) {
   const row = name => group.locator(`.docshelf-item[data-route="sort/${path.parse(name).name}.html"]`);
   const orderIs = async (wanted) => (await names(items)).join(',') === wanted.join(',');
   const shortcuts = () => page.locator('.docshelf-pinned .docshelf-item-title').allTextContents();
-  const alphabetical = ['a-missing.md', 'b-remote.md', 'c-old.md', 'd-tie.md', 'e-tie.md', 'z-new.html'];
-  const manual = ['e-tie.md', 'a-missing.md', 'b-remote.md', 'c-old.md', 'd-tie.md', 'z-new.html'];
-  const modified = ['z-new.html', 'd-tie.md', 'e-tie.md', 'c-old.md', 'a-missing.md', 'b-remote.md'];
+  const alphabetical = ['b-remote.md', 'c-old.md', 'd-tie.md', 'e-tie.md', 'z-new.html'];
+  const manual = ['e-tie.md', 'b-remote.md', 'c-old.md', 'd-tie.md', 'z-new.html'];
+  const modified = ['z-new.html', 'd-tie.md', 'e-tie.md', 'c-old.md', 'b-remote.md'];
   const watchedManual = ['z-folder.md', 'a-folder.md', 'm-folder.md'];
   const watchedAlphabetical = ['a-folder.md', 'm-folder.md', 'z-folder.md'];
   const watchedModified = ['z-folder.md', 'm-folder.md', 'a-folder.md'];
@@ -87,9 +87,20 @@ export async function testDocumentSort({ page, poll, shelfPath, workspace }) {
     await poll(() => row('e-tie.md').isVisible(), 'The sort fixture was registered but not visible.');
     assert.equal(await sort.inputValue(), 'manual');
     assert.deepEqual(await names(items), alphabetical);
+    assert.equal(await page.evaluate(() => app.plugins.getPlugin('docshelf').catalog.artifacts.some(item => item.route === 'sort/a-missing.html' && item.missing)), true);
+    assert.equal(await row('a-missing.md').count(), 0);
+    await search.fill('a-missing');
+    assert.equal(await page.locator('.docshelf-search-result[data-route="sort/a-missing.html"]').count(), 0);
+    await search.fill('');
 
-    await row('e-tie.md').dragTo(row('a-missing.md'), { targetPosition: { x: 20, y: 2 } });
+    await row('e-tie.md').dragTo(row('b-remote.md'), { targetPosition: { x: 20, y: 2 } });
     assert.deepEqual(await names(items), manual, 'Manual drag did not change the sibling order.');
+    // Restoring a temporarily unavailable registration must retain its slot
+    // instead of appending it after a reorder of the visible documents.
+    await saveFixture('a-missing.md', '# Restored', old);
+    await poll(() => orderIs(['a-missing.md', ...manual]), 'A missing route lost its manual position after reorder.');
+    await rm(file('a-missing.md'));
+    await poll(() => orderIs(manual), 'Restored fixture did not become unavailable again.');
     const watchedRow = title => watchedItems.locator(':scope > .docshelf-item').filter({ hasText: title });
     await watchedRow('z-folder.md').dragTo(watchedRow('a-folder.md'), { targetPosition: { x: 20, y: 2 } });
     assert.deepEqual(await names(watchedItems), watchedManual, 'Manual drag must also work inside a watched folder.');
@@ -99,7 +110,7 @@ export async function testDocumentSort({ page, poll, shelfPath, workspace }) {
     await sort.selectOption('manual');
     assert.deepEqual(await names(items), manual, 'Switching back must restore saved root order.');
     assert.deepEqual(await names(watchedItems), watchedManual, 'Switching back must restore saved folder order.');
-    await poll(async () => (await savedState())?.state?.documentOrder?.[project]?.find(route => route.startsWith('sort/')) === 'sort/e-tie.html', 'The manual order did not save.');
+    await poll(async () => (await savedState())?.state?.documentOrder?.[project]?.find(route => route.startsWith('sort/') && route !== 'sort/a-missing.html') === 'sort/e-tie.html', 'The manual order did not save.');
     await pin('c-old.md');
     await pin('z-new.html');
     const pins = await shortcuts();
@@ -132,7 +143,7 @@ export async function testDocumentSort({ page, poll, shelfPath, workspace }) {
     assert.deepEqual(await shortcuts(), [], 'Pins must not bypass active search.');
     await search.fill('');
 
-    assert.deepEqual(await names(items), modified, 'Dated siblings should precede remote and missing files, with alphabetical ties.');
+    assert.deepEqual(await names(items), modified, 'Dated siblings should precede remote files, with alphabetical ties.');
     assert.deepEqual(await names(watchedItems), watchedModified);
     assert.deepEqual(await names(watchedItems.locator(':scope > .docshelf-folder > .docshelf-folder-items')), ['inner.md']);
     assert.deepEqual(await page.locator('.docshelf-project-name').allTextContents(), projects);
@@ -154,7 +165,7 @@ export async function testDocumentSort({ page, poll, shelfPath, workspace }) {
 
     // Do not call refresh or reopen the shelf after the external edit.
     await appendFile(file('c-old.md'), '\nChanged outside Obsidian.\n');
-    const afterEdit = ['c-old.md', 'z-new.html', 'd-tie.md', 'e-tie.md', 'a-missing.md', 'b-remote.md'];
+    const afterEdit = ['c-old.md', 'z-new.html', 'd-tie.md', 'e-tie.md', 'b-remote.md'];
     await poll(() => orderIs(afterEdit), 'A source edit outside Obsidian did not resort the open shelf.');
     assert.deepEqual(await shortcuts(), pins);
 

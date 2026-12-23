@@ -692,8 +692,8 @@ try {
   await rm(reportPath);
   await poll(() => page.evaluate(() => {
     const plugin = app.plugins.getPlugin('docshelf');
-    return plugin.catalog.artifacts.length === 2 && plugin.error.includes('ENOENT');
-  }), 'Missing source was not reported while retaining its registration.');
+    return plugin.catalog.artifacts.length === 2 && plugin.visibleArtifacts.length === 1 && !plugin.error;
+  }), 'Missing source was not hidden while retaining its registration.');
   await page.evaluate(async () => {
     const plugin = app.plugins.getPlugin('docshelf');
     await plugin.openArtifact(plugin.catalog.artifacts[0]);
@@ -704,7 +704,7 @@ try {
   await page.locator('.docshelf-search').fill('puffinreviewmarker');
   await poll(async () => await page.locator('.docshelf-item').count() === 1, 'A missing source stopped another document from being indexed.');
   await writeFile(reportPath, report);
-  await poll(() => page.evaluate(() => !app.plugins.getPlugin('docshelf').error), 'The source did not recover after being restored.');
+  await poll(() => page.evaluate(() => { const plugin = app.plugins.getPlugin('docshelf'); return plugin.visibleArtifacts.length === 2 && !plugin.error; }), 'The source did not recover after being restored.');
   console.log('Healthy documents refresh and remain searchable while another source is missing.');
 
   const assetPath = path.join(workspace, 'assets', 'mark.svg');

@@ -1,3 +1,4 @@
+import { isMissingFile } from '../core/files';
 import { editorInfoField, FileView, MarkdownView, Menu, Modal, Notice, Platform, type ViewStateResult, type WorkspaceLeaf } from 'obsidian';
 import { EditorState, Prec } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -324,7 +325,12 @@ export class NativeMarkdownView extends MarkdownView {
         this.saveProblem = '';
         if (first || this.getViewData() !== text) this.setExternalContents(text, first);
       }
-    } catch (error) { this.saveProblem = message(error); }
+    } catch (error) {
+      this.saveProblem = isMissingFile(error)
+        ? this.hasUnsavedEdits ? 'The file is unavailable. Your edits have been kept.' : 'The file is unavailable. DocShelf will refresh when it returns.'
+        : message(error);
+      if (isMissingFile(error) && !this.artifact?.missing) void this.plugin.refresh();
+    }
     // Asset/registration revisions can change while the editor text stays the
     // same, including in a dirty editor. Refresh embeds without touching text.
     this.resolveShelfImages();

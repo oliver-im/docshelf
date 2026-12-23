@@ -7,13 +7,25 @@ import { testNativeAssets } from './test-native-assets.mjs';
 export async function testNativeEditing({ page, poll, workspace, shelfPath, shelf, pluginPath }) {
   const file = path.join(workspace, 'guide.md');
   const original = await readFile(file, 'utf8');
+  await rm(file);
+  await page.evaluate(() => app.plugins.getPlugin('docshelf').refresh());
   await page.evaluate(async () => {
     const plugin = app.plugins.getPlugin('docshelf');
     const leaf = plugin.nativeViews()[0].leaf;
     await leaf.setViewState({ type: 'docshelf-document', active: true, state: { route: plugin.catalog.artifacts[0].route, mode: 'reading' } });
     await app.workspace.revealLeaf(leaf);
   });
-  await poll(() => page.locator('.docshelf-native .cm-content').isVisible(), 'An old reader tab did not migrate to native editing.');
+  await poll(() => page.locator('.docshelf-document-notice').filter({ hasText: 'This file is unavailable' }).count(), 'A missing legacy reader tab did not settle in an unavailable state.');
+  await page.evaluate(async () => {
+    const plugin = app.plugins.getPlugin('docshelf');
+    let refreshes = 0;
+    const unsubscribe = plugin.subscribe(() => { if (!plugin.loading) refreshes++; });
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    unsubscribe();
+    if (refreshes > 2) throw new Error('Missing legacy reader continuously refreshed the catalog.');
+  });
+  await writeFile(file, original);
+  await poll(() => page.locator('.docshelf-native .cm-content').isVisible(), 'An old reader tab did not migrate to native editing after restoration.');
   const value = () => page.evaluate(() => app.plugins.getPlugin('docshelf').nativeViews()[0].editor.getValue());
   const setValue = text => page.evaluate(text => app.plugins.getPlugin('docshelf').nativeViews()[0].editor.setValue(text), text);
   const problem = () => page.locator('.docshelf-editor-problem:visible').innerText();
@@ -176,7 +188,7 @@ export async function testNativeEditing({ page, poll, workspace, shelfPath, shel
   // Missing sources must not be recreated by autosave.
   await setValue(`${original}Missing source draft.\n`);
   await rm(file);
-  await poll(async () => (await problem()).includes('ENOENT'), 'A missing file did not stop editing saves.');
+  await poll(async () => /ENOENT|file is unavailable/i.test(await problem()), 'A missing file did not stop editing saves.');
   assert.ok((await value()).includes('Missing source draft.'));
   await page.evaluate(() => app.plugins.getPlugin('docshelf').nativeViews()[0].save());
   await assert.rejects(readFile(file), { code: 'ENOENT' }, 'Autosave must not recreate a missing source.');

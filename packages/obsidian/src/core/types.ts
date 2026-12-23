@@ -17,6 +17,7 @@ export interface Artifact extends ShelfEntry {
   kind: 'markdown' | 'html' | 'github' | 'claude';
   sourcePath?: string;
   canonicalPath?: string;
+  missing?: boolean;
   rawUrl?: string;
   linkBaseUrl?: string;
   discoveryRoot?: string;

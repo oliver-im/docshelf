@@ -230,6 +230,21 @@ export class RecoveryStore {
       && draft.baseline === snapshot.bytes.toString('base64') && draft.text === text;
   }
 
+  /** A pending checkpoint blocks Trash even when its editor is closed or its source spelling changed. */
+  hasPending(source: string, canonical: string | undefined): boolean {
+    let names: string[];
+    try { names = readdirSync(this.directory); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+      throw error;
+    }
+    return names.some(name => {
+      if (!name.endsWith('.json')) return false;
+      const value = this.metadata(name.slice(0, -5));
+      // An unreadable or invalid checkpoint cannot prove that Trash is safe.
+      return !value || value.pending && (value.source === source || !!canonical && value.canonicalPath === canonical);
+    });
+  }
+
   pending(source: string, excluded: Set<string>): Recovery | undefined {
     let names: string[];
     try { names = readdirSync(this.directory); } catch { return undefined; }

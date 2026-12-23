@@ -9,17 +9,22 @@ export async function pickSources(shelfPath: string, project: string): Promise<s
   return result.canceled ? [] : result.filePaths;
 }
 
+export async function pickBlankFile(shelfPath: string, project: string): Promise<string | undefined> {
+  const result = await dialog.showSaveDialog({ title: `Create in DocShelf: ${project}`, buttonLabel: 'Create', defaultPath: path.join(path.dirname(shelfPath), 'Untitled.md'), filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }, { name: 'HTML', extensions: ['html', 'htm'] }] });
+  return result.canceled ? undefined : result.filePath;
+}
+
 interface ProjectChoice { name: string; create: boolean }
 
 export class ProjectPicker extends SuggestModal<ProjectChoice> {
-  constructor(private plugin: DocShelfPlugin, private choose: (project: string) => void, private dismiss: () => void) {
+  constructor(private plugin: DocShelfPlugin, private choose: (project: string) => void, private dismiss: () => void, private creating = false) {
     super(plugin.app);
     this.modalEl.addClass('docshelf-project-picker');
     this.setPlaceholder('Choose a project or type a new name…');
     this.inputEl.setAttribute('aria-label', 'Project');
     this.inputEl.maxLength = 300;
     this.emptyStateText = 'Type a name to create a project.';
-    this.setInstructions([{ command: '↑↓', purpose: 'Choose project' }, { command: '↵', purpose: 'Choose files and folders' }, { command: 'esc', purpose: 'Cancel' }]);
+    this.setInstructions([{ command: '↑↓', purpose: 'Choose project' }, { command: '↵', purpose: this.creating ? 'Choose new file location' : 'Choose files and folders' }, { command: 'esc', purpose: 'Cancel' }]);
   }
 
   getSuggestions(query: string): ProjectChoice[] {

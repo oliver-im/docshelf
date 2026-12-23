@@ -45,16 +45,34 @@ export class RemoveModal extends Modal {
       detail.setText(kind === 'document'
         ? prepared.foldersExcluded ? 'This document will also be excluded from its watched folders so it stays off the shelf.' : 'You can add it again later.'
         : groupRemovalDetail(kind, prepared.documents, prepared.folders, prepared.foldersExcluded));
+      let trash: HTMLInputElement | undefined;
+      if ('trashPath' in prepared && prepared.trashPath) {
+        const label = this.contentEl.createEl('label', { cls: 'docshelf-trash-option' });
+        trash = label.createEl('input', { type: 'checkbox' });
+        label.createSpan({ text: 'Also move original file to Trash' });
+        label.title = prepared.trashPath;
+        const originalPath = this.contentEl.createEl('p', { cls: 'docshelf-muted docshelf-trash-path', text: prepared.trashPath });
+        originalPath.hidden = true;
+        actions.before(label, originalPath);
+        trash.onchange = () => {
+          description.setText(trash?.checked ? `Remove “${prepared.title}” from DocShelf and move its original file to Trash?` : describe(prepared.title));
+          remove.setText(trash?.checked ? 'Move to Trash' : 'Remove');
+          originalPath.hidden = !trash?.checked;
+        };
+      }
       remove.disabled = false;
       remove.onclick = async () => {
         remove.disabled = true;
+        if (trash) trash.disabled = true;
+        const trashOriginal = !!trash?.checked;
+        cancel.disabled = true;
         remove.setText('Removing…');
         try {
-          await prepared.commit();
+          await prepared.commit(trashOriginal);
           this.close();
-          new Notice(`${kind[0].toUpperCase()}${kind.slice(1)} removed from shelf.`);
+          new Notice(trashOriginal ? 'Document removed from shelf and moved to Trash.' : `${kind[0].toUpperCase()}${kind.slice(1)} removed from shelf.`);
         } catch (caught) {
-          if (!this.closed) { error.setText(message(caught)); remove.setText('Remove'); }
+          if (!this.closed) { error.setText(message(caught)); remove.setText(trashOriginal ? 'Move to Trash' : 'Remove'); cancel.disabled = false; }
         }
       };
     }).catch(caught => { if (!this.closed) { detail.setText(''); error.setText(message(caught)); } });

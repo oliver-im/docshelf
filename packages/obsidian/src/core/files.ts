@@ -1,5 +1,5 @@
-import { constants } from 'node:fs';
-import { open, realpath, stat } from 'node:fs/promises';
+import { closeSync, constants, fstatSync, lstatSync, openSync, realpathSync, statSync } from 'node:fs';
+import { lstat, open, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { outsideWorkspace } from '../../../local/shelf.mjs';
 
@@ -46,4 +46,41 @@ export async function readBoundedFile(file: string, roots: string[], limit: numb
   } finally {
     await handle.close();
   }
+}
+
+/** Missing sources are a normal watcher event, unlike permission or containment failures. */
+export function isMissingFile(error: unknown): boolean {
+  return ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException)?.code || '');
+}
+
+export interface CreatedFile { path: string; dev: number; ino: number }
+
+/** Exclusive creation; no event-loop yield between the containment check and opening.
+ * Node's portable pathname API is not an atomic openat operation. Verify the
+ * original directory and opened inode, and never register an observed swap. */
+export async function createBlankFile(file: string, roots: string[]): Promise<CreatedFile> {
+  if (!['.md', '.markdown', '.html', '.htm'].includes(path.extname(file).toLowerCase())) throw new Error('Choose a Markdown or HTML filename.');
+  const parent = realpathSync(path.dirname(file));
+  if (!roots.some(root => within(root, parent))) throw outsideWorkspace(file, parent, roots);
+  const before = statSync(parent);
+  const target = path.join(parent, path.basename(file));
+  const fd = openSync(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW || 0));
+  try {
+    const opened = fstatSync(fd);
+    const after = statSync(parent);
+    const current = lstatSync(target);
+    if (realpathSync(path.dirname(file)) !== parent || realpathSync(parent) !== parent
+      || before.dev !== after.dev || before.ino !== after.ino || !current.isFile()
+      || opened.dev !== current.dev || opened.ino !== current.ino) throw new Error('The selected location changed during creation; an empty file may remain. No registration was added.');
+    return { path: target, dev: opened.dev, ino: opened.ino };
+  } finally { closeSync(fd); }
+}
+
+/** Never trash a symlink target, a newly replaced file, or a changed document. */
+export async function trashCandidate(file: string, roots: string[]): Promise<{ file: string; revision: string }> {
+  const canonical = await canonicalFile(file, roots);
+  const direct = await lstat(file, { bigint: true });
+  const current = await lstat(canonical, { bigint: true });
+  if (!direct.isFile() || !current.isFile() || direct.dev !== current.dev || direct.ino !== current.ino) throw new Error('The source is not an ordinary local file.');
+  return { file: canonical, revision: [current.dev, current.ino, current.size, current.mtimeNs, current.ctimeNs].join(':') };
 }
