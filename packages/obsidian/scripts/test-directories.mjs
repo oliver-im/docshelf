@@ -163,6 +163,25 @@ export async function testDirectories({ page, poll, workspace, shelfPath }) {
   assert.equal(await readFile(blank, 'utf8'), '');
   await poll(() => page.evaluate(file => app.plugins.getPlugin('docshelf').nativeViews().some(view => view.artifact?.sourcePath === file), blank), 'Blank file did not open in the native reader.');
   await page.evaluate(() => { const dialog = require('@electron/remote').dialog; dialog.showSaveDialog = window.docshelfSavePicker; delete window.docshelfSavePicker; });
+  // A closed editor's pending checkpoint must also prevent Trash. Create a
+  // real recovery record in the isolated vault with no corresponding open tab.
+  const checkpoint = await page.evaluate(file => {
+    const plugin = app.plugins.getPlugin('docshelf');
+    const artifact = plugin.catalog.artifacts.find(entry => entry.sourcePath === file);
+    for (const leaf of app.workspace.getLeavesOfType('docshelf-markdown')) if (leaf.view.artifact?.sourcePath === file) leaf.detach();
+    const id = require('node:crypto').randomUUID();
+    const snapshot = { canonicalPath: artifact.canonicalPath, bytes: Buffer.alloc(0) };
+    plugin.recovery.record(id, file, artifact.route, snapshot, '# Pending checkpoint', true);
+    return id;
+  }, blank);
+  await openRemove('blank-file-test');
+  assert.equal(await page.locator('.docshelf-remove input[type=checkbox]').count(), 0, 'A closed editor recovery draft must block Trash.');
+  await page.locator('.docshelf-remove button').filter({ hasText: 'Cancel' }).click();
+  await page.evaluate(({ file, id }) => {
+    const plugin = app.plugins.getPlugin('docshelf');
+    const artifact = plugin.catalog.artifacts.find(entry => entry.sourcePath === file);
+    plugin.recovery.record(id, file, artifact.route, { canonicalPath: artifact.canonicalPath, bytes: Buffer.alloc(0) }, '', false);
+  }, { file: blank, id: checkpoint });
   await openRemove('blank-file-test');
   const trash = page.locator('.docshelf-remove input[type=checkbox]');
   assert.equal(await trash.isChecked(), false, 'Trash must never be selected by default.');
@@ -193,6 +212,22 @@ export async function testDirectories({ page, poll, workspace, shelfPath }) {
   await poll(() => page.evaluate(file => !app.plugins.getPlugin('docshelf').catalog.artifacts.some(entry => entry.sourcePath === file), contextual), 'Confirmed removal did not remove the document.');
   assert.equal(await readFile(contextual, 'utf8'), '# Context document\n');
 
+  // A project with only a missing source stays manageable without polluting
+  // browse/search results or deleting its registration automatically.
+  const lonely = path.join(workspace, 'lonely-missing.md');
+  await writeFile(lonely, '# Lonely missing');
+  await page.evaluate(file => app.plugins.getPlugin('docshelf').addSources([file], 'Missing only project'), lonely);
+  await rm(lonely);
+  await page.getByRole('searchbox', { name: 'Search DocShelf' }).fill('');
+  const unavailable = page.locator('.docshelf-project').filter({ has: page.locator('.docshelf-project-name', { hasText: 'Missing only project' }) }).locator('.docshelf-unavailable');
+  await poll(() => unavailable.count(), 'A missing-only project lost its cleanup action.');
+  await unavailable.locator('summary').click();
+  await page.getByLabel('Remove unavailable Lonely missing from shelf').click();
+  await poll(() => page.locator('.docshelf-remove button').filter({ hasText: /^Remove$/ }).isEnabled(), 'Missing-registration removal was not available.');
+  assert.equal(await page.locator('.docshelf-remove input[type=checkbox]').count(), 0);
+  await page.locator('.docshelf-remove button').filter({ hasText: /^Remove$/ }).click();
+  await poll(() => page.evaluate(file => !app.plugins.getPlugin('docshelf').catalog.artifacts.some(entry => entry.sourcePath === file), lonely), 'Missing registration was not removed.');
+
   const first = path.join(directory, 'first.md');
   await page.evaluate(async file => {
     const plugin = app.plugins.getPlugin('docshelf');
@@ -205,6 +240,7 @@ export async function testDirectories({ page, poll, workspace, shelfPath }) {
   }, first);
   await openRemove('Folder first');
   assert.match(await page.locator('.docshelf-remove').textContent(), /unsaved draft will be kept/);
+  assert.equal(await page.locator('.docshelf-remove input[type=checkbox]').count(), 0, 'An open unsaved draft must block Trash.');
   assert.match(await page.locator('.docshelf-remove').textContent(), /excluded from its watched folders/);
   await page.screenshot({ path: '.local/runtime/remove-confirmation.png' });
   await page.locator('.docshelf-remove button').filter({ hasText: /^Remove$/ }).click();

@@ -1,6 +1,7 @@
 import { addIcon, FileSystemAdapter, Notice, Plugin, removeIcon, type WorkspaceLeaf } from 'obsidian';
 import { watch, type FSWatcher } from 'chokidar';
 import { stat, lstat, realpath } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { loadCatalog, findSource, sourceIdentity, workspaceDirectory } from './core/catalog';
@@ -492,7 +493,11 @@ export default class DocShelfPlugin extends Plugin {
   }
 
   async openArtifact(artifact: Artifact, range: LineRange | null = null, hash = '', target?: WorkspaceLeaf, query?: string): Promise<void> {
-    if (artifact.missing || this.catalog?.artifacts.find(item => item.id === artifact.id)?.missing) { void this.refresh(); return; }
+    if (artifact.missing || this.catalog?.artifacts.find(item => item.id === artifact.id)?.missing) {
+      new Notice(`“${artifact.title}” is unavailable. DocShelf will refresh when it returns.`);
+      void this.refresh();
+      return;
+    }
     // Start navigation immediately. Waiting for storage here lets the host's
     // native link handling open a vault-file tab before our view takes over.
     const reading = this.markArtifactsRead([artifact]);
@@ -521,10 +526,23 @@ export default class DocShelfPlugin extends Plugin {
   get visibleArtifacts(): Artifact[] { return (this.catalog?.artifacts || []).filter(artifact => !artifact.missing); }
 
   private editingSource(artifact: Artifact): boolean {
-    return this.nativeViews().some(view => view.artifact?.sourcePath === artifact.sourcePath && view.hasUnsavedEdits)
+    const source = artifact.sourcePath;
+    if (!source) return false;
+    const matches = (other?: Artifact | null) => !!other && (other.sourcePath === source || !!artifact.canonicalPath && other.canonicalPath === artifact.canonicalPath);
+    return this.recovery.hasPending(source, artifact.canonicalPath) || this.htmlRecovery.hasPending(source, artifact.canonicalPath)
+      || this.nativeViews().some(view => matches(view.artifact) && view.hasUnsavedEdits)
       || this.app.workspace.getLeavesOfType(DOCUMENT_VIEW).some(leaf => {
         const view = leaf.view as DocumentView;
-        return view.artifact?.sourcePath === artifact.sourcePath && view.isEditingText;
+        return matches(view.artifact) && view.isEditingText;
+      })
+      // A regular Obsidian Markdown tab can have a debounced host save that
+      // DocShelf cannot inspect. Conservatively require it to be closed.
+      || this.app.workspace.getLeavesOfType('markdown').some(leaf => {
+        const file = leaf.getViewState().state?.file;
+        if (typeof file !== 'string') return false;
+        const absolute = path.resolve(this.basePath(), file);
+        try { return realpathSync(absolute) === artifact.canonicalPath; }
+        catch { return absolute === source; }
       });
   }
 
@@ -572,7 +590,11 @@ export default class DocShelfPlugin extends Plugin {
       // so registration routes remain relative to the shared shelf.
       await this.addSources([source], project);
       const artifact = this.catalog && findSource(this.catalog, created);
-      if (artifact && !this.disposed) await this.openArtifact(artifact);
+      if (!artifact || artifact.missing) throw new Error('The new file did not appear on the refreshed shelf.');
+      if (!this.disposed) {
+        if (artifact.project !== project) new Notice(`Created in watched project “${artifact.project}”.`);
+        await this.openArtifact(artifact);
+      }
     } catch (error) {
       if (!this.disposed) new Notice(created ? `Created ${created}, but could not finish adding/opening it: ${message(error)}. The file has been kept.` : `Could not create file: ${message(error)}`, 8000);
     } finally { this.pickingSources = false; }
@@ -655,12 +677,12 @@ export default class DocShelfPlugin extends Plugin {
     const prepared = await prepareRemoval(options);
     const artifact = target.artifact;
     const sourceRoots = artifactRoots(artifact, roots);
-    const candidate = artifact.sourcePath && !this.editingSource(artifact)
-      ? await trashCandidate(artifact.sourcePath, sourceRoots).catch(() => undefined) : undefined;
+    const candidate = artifact.sourcePath && !artifact.missing
+      ? await (async () => this.editingSource(artifact) ? undefined : trashCandidate(artifact.sourcePath!, sourceRoots))().catch(() => undefined) : undefined;
     const trashPath = candidate?.file === artifact.canonicalPath ? candidate?.file : undefined;
     const checkTrash = async () => {
       if (this.disposed || this.shelfPath() !== shelfPath || this.settings.workspaceRoot !== workspaceRoot) throw new Error('The shelf settings changed. Close this dialog and try again.');
-      if (!trashPath || !candidate || !artifact.sourcePath || this.editingSource(artifact)) throw new Error('Close or save any open editor before moving the original to Trash.');
+      if (!trashPath || !candidate || !artifact.sourcePath || this.editingSource(artifact)) throw new Error('Close other editors and resolve any pending recovery drafts before moving the original to Trash.');
       const current = await trashCandidate(artifact.sourcePath, sourceRoots);
       if (current.file !== candidate.file || current.revision !== candidate.revision) throw new Error('The original file changed. Close this dialog and try again.');
       return current.file;

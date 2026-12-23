@@ -169,3 +169,7 @@ button.docshelf-line-button.is-selected { color: var(--text-on-accent); backgrou
 
 .docshelf-trash-option { display: flex; align-items: center; gap: var(--size-4-2); margin-block: var(--size-4-3); }
 .docshelf-trash-path { overflow-wrap: anywhere; }
+
+.docshelf-unavailable { padding-inline-start: var(--size-4-3); }
+.docshelf-unavailable-row { display: flex; align-items: center; justify-content: space-between; gap: var(--size-4-2); }
+.docshelf-unavailable-row span { overflow-wrap: anywhere; }
