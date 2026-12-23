@@ -240,7 +240,8 @@ export class RecoveryStore {
     return names.some(name => {
       if (!name.endsWith('.json')) return false;
       const value = this.metadata(name.slice(0, -5));
-      return !!value?.pending && (value.source === source || !!canonical && value.canonicalPath === canonical);
+      // An unreadable or invalid checkpoint cannot prove that Trash is safe.
+      return !value || value.pending && (value.source === source || !!canonical && value.canonicalPath === canonical);
     });
   }
 

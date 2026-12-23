@@ -1,4 +1,4 @@
-import { constants } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, realpathSync, statSync } from 'node:fs';
 import { lstat, open, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { outsideWorkspace } from '../../../local/shelf.mjs';
@@ -53,14 +53,27 @@ export function isMissingFile(error: unknown): boolean {
   return ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException)?.code || '');
 }
 
-/** New documents must be created exclusively beneath a checked existing directory. */
-export async function createBlankFile(file: string, roots: string[]): Promise<string> {
+export interface CreatedFile { path: string; dev: number; ino: number }
+
+/** Exclusive creation; no event-loop yield between the containment check and opening.
+ * Node's portable pathname API is not an atomic openat operation. Verify the
+ * original directory and opened inode, and never register an observed swap. */
+export async function createBlankFile(file: string, roots: string[]): Promise<CreatedFile> {
   if (!['.md', '.markdown', '.html', '.htm'].includes(path.extname(file).toLowerCase())) throw new Error('Choose a Markdown or HTML filename.');
-  const parent = await realpath(path.dirname(file));
+  const parent = realpathSync(path.dirname(file));
   if (!roots.some(root => within(root, parent))) throw outsideWorkspace(file, parent, roots);
+  const before = statSync(parent);
   const target = path.join(parent, path.basename(file));
-  const handle = await open(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW);
-  try { return target; } finally { await handle.close(); }
+  const fd = openSync(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW || 0));
+  try {
+    const opened = fstatSync(fd);
+    const after = statSync(parent);
+    const current = lstatSync(target);
+    if (realpathSync(path.dirname(file)) !== parent || realpathSync(parent) !== parent
+      || before.dev !== after.dev || before.ino !== after.ino || !current.isFile()
+      || opened.dev !== current.dev || opened.ino !== current.ino) throw new Error('The selected location changed during creation; an empty file may remain. No registration was added.');
+    return { path: target, dev: opened.dev, ino: opened.ino };
+  } finally { closeSync(fd); }
 }
 
 /** Never trash a symlink target, a newly replaced file, or a changed document. */

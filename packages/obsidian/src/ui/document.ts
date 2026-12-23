@@ -220,6 +220,13 @@ export class DocumentView extends ItemView {
     // Migrate existing workspace tabs from the old local Markdown reader.
     if (this.artifact.kind === 'markdown') {
       const artifact = this.artifact;
+      this.lastRevision = revision;
+      if (artifact.missing) {
+        this.clearContent();
+        this.updateActions(false);
+        this.contentEl.createDiv({ cls: 'docshelf-document-notice' }).createEl('p', { text: 'This file is unavailable. DocShelf will refresh when it returns.', cls: 'docshelf-muted' });
+        return;
+      }
       // Finish the host's current setViewState before replacing this view.
       // Re-entering it here lets the outer transition overwrite the new view.
       this.contentEl.win.setTimeout(() => {

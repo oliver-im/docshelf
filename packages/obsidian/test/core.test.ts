@@ -184,7 +184,7 @@ test('blank creation is exclusive and rejects unsupported or out-of-workspace pa
   const f = await fixture(); t.after(f.cleanup);
   const roots = [await realpath(f.workspace)];
   const file = path.join(f.workspace, 'New document.md');
-  assert.equal(await createBlankFile(file, roots), path.join(roots[0], 'New document.md'));
+  assert.equal((await createBlankFile(file, roots)).path, path.join(roots[0], 'New document.md'));
   assert.equal(await readFile(file, 'utf8'), '');
   await writeFile(file, 'existing text');
   await assert.rejects(createBlankFile(file, roots), { code: 'EEXIST' });

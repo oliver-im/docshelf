@@ -712,7 +712,14 @@ export class ShelfView extends ItemView {
   }
 
   private saveDocumentOrder(project: string, order: string[], focusRoute: string): void {
-    if (order.length) this.documentOrder.set(project, order);
+    // Replace visible slots only. Temporarily unavailable registrations retain
+    // their positions in the complete manual order when they return.
+    const all = this.orderedDocuments(project, (this.plugin.catalog?.artifacts || []).filter(artifact => artifact.project === project));
+    const visible = all.filter(artifact => !artifact.missing).map(artifact => artifact.route);
+    if (visible.length !== order.length || new Set(order).size !== order.length || visible.some(route => !order.includes(route))) return;
+    const next = [...order];
+    const merged = all.map(artifact => artifact.missing ? artifact.route : next.shift()!);
+    if (merged.length) this.documentOrder.set(project, merged);
     else this.documentOrder.delete(project);
     this.app.workspace.requestSaveLayout();
     this.renderResults();

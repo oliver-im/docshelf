@@ -204,8 +204,10 @@ export function documentFolders(documents, directories) {
   return documentLayout(documents, directories).documents.map(folders => folders.map(folder => folder.name));
 }
 
-/** The same preview/commit API is used by the Obsidian modal and loopback web interface. */
-export async function prepareAddition({ shelfPath, base = path.dirname(shelfPath), roots, sources, project = '', title = '', relativeOnly = false }) {
+/** The same preview/commit API is used by the Obsidian modal and loopback web interface.
+ * The optional expectedFile restricts creation to the one selected inode.
+ */
+export async function prepareAddition({ shelfPath, base = path.dirname(shelfPath), roots, sources, project = '', title = '', relativeOnly = false }, expectedFile = /** @type {{path: string, dev: number, ino: number} | undefined} */ (undefined)) {
   if (!Array.isArray(sources) || !sources.length || sources.length > 100 || sources.some(source => typeof source !== 'string' || !source.trim() || source.length > 8192 || source.includes('\0'))) throw new Error('Enter up to 100 file or folder paths, one per line.');
   if (typeof project !== 'string' || project.length > 300 || typeof title !== 'string' || title.length > 300) throw new Error('Names must be at most 300 characters.');
   const { shelfFile, baseline, config } = await readRegistration(shelfPath, roots);
@@ -218,6 +220,7 @@ export async function prepareAddition({ shelfPath, base = path.dirname(shelfPath
     const sourcePath = path.resolve(base, input.trim());
     const canonical = await checkedPath(sourcePath, roots);
     const stats = await stat(canonical);
+    if (expectedFile && (sources.length !== 1 || !stats.isFile() || canonical !== expectedFile.path || stats.dev !== expectedFile.dev || stats.ino !== expectedFile.ino)) throw new Error('The newly created file changed before registration.');
     const source = portable(path.relative(base, sourcePath)) || '.';
     const label = project.trim() || path.basename(stats.isDirectory() ? sourcePath : path.dirname(sourcePath));
     selected.push([source, canonical, stats.dev, stats.ino]);
@@ -263,8 +266,8 @@ export async function addToShelf(options, expectedRevision) {
 }
 
 /** Commit a freshly prepared addition immediately; delayed previews use addToShelf to revalidate. */
-export async function commitAddition(prepared) {
-  await commitRegistration(prepared, 'The shelf changed. Preview again before adding.');
+export async function commitAddition(prepared, validate = async () => {}) {
+  await commitRegistration(prepared, 'The shelf changed. Preview again before adding.', validate);
   return { documentsAdded: prepared.documents.length, documentsMoved: prepared.moved.length, foldersAdded: prepared.foldersAdded };
 }
 
@@ -403,7 +406,7 @@ async function withoutDocuments(config, directories, base, removed) {
   return { canonical, changed };
 }
 
-async function commitRegistration(prepared, changedMessage) {
+async function commitRegistration(prepared, changedMessage, validate = async () => {}) {
   const serialized = `${JSON.stringify(prepared.config, null, 2)}\n`;
   if (Buffer.byteLength(serialized) > 2 * 1024 * 1024) throw new Error('Shelf exceeds the 2 MB limit.');
   // A cooperative lock serializes both apps; compare the original again before replacing the shelf.
@@ -414,6 +417,7 @@ async function commitRegistration(prepared, changedMessage) {
     if (current !== prepared.baseline) throw new Error(changedMessage);
     const output = await open(temporary, 'wx', 0o600);
     try { await output.writeFile(serialized); await output.sync(); } finally { await output.close(); }
+    await validate();
     const latest = await readFile(prepared.shelfFile, 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error; });
     if (latest !== prepared.baseline) throw new Error(changedMessage);
     await rename(temporary, prepared.shelfFile);

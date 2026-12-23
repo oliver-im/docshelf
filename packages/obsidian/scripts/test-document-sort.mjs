@@ -95,6 +95,12 @@ export async function testDocumentSort({ page, poll, shelfPath, workspace }) {
 
     await row('e-tie.md').dragTo(row('b-remote.md'), { targetPosition: { x: 20, y: 2 } });
     assert.deepEqual(await names(items), manual, 'Manual drag did not change the sibling order.');
+    // Restoring a temporarily unavailable registration must retain its slot
+    // instead of appending it after a reorder of the visible documents.
+    await saveFixture('a-missing.md', '# Restored', old);
+    await poll(() => orderIs(['a-missing.md', ...manual]), 'A missing route lost its manual position after reorder.');
+    await rm(file('a-missing.md'));
+    await poll(() => orderIs(manual), 'Restored fixture did not become unavailable again.');
     const watchedRow = title => watchedItems.locator(':scope > .docshelf-item').filter({ hasText: title });
     await watchedRow('z-folder.md').dragTo(watchedRow('a-folder.md'), { targetPosition: { x: 20, y: 2 } });
     assert.deepEqual(await names(watchedItems), watchedManual, 'Manual drag must also work inside a watched folder.');
@@ -104,7 +110,7 @@ export async function testDocumentSort({ page, poll, shelfPath, workspace }) {
     await sort.selectOption('manual');
     assert.deepEqual(await names(items), manual, 'Switching back must restore saved root order.');
     assert.deepEqual(await names(watchedItems), watchedManual, 'Switching back must restore saved folder order.');
-    await poll(async () => (await savedState())?.state?.documentOrder?.[project]?.find(route => route.startsWith('sort/')) === 'sort/e-tie.html', 'The manual order did not save.');
+    await poll(async () => (await savedState())?.state?.documentOrder?.[project]?.find(route => route.startsWith('sort/') && route !== 'sort/a-missing.html') === 'sort/e-tie.html', 'The manual order did not save.');
     await pin('c-old.md');
     await pin('z-new.html');
     const pins = await shortcuts();

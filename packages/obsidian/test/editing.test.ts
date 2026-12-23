@@ -226,3 +226,18 @@ test('a pending checkpoint must match the live draft and remain readable on disk
     assert.equal(readFileSync(f.source, 'utf8'), '# Original\n');
   } finally { f.cleanup(); }
 });
+
+test('Trash is blocked when a closed recovery checkpoint cannot be read', () => {
+  const f = fixture();
+  try {
+    const directory = path.join(f.directory, 'recovery');
+    const store = new RecoveryStore(directory), id = randomUUID();
+    const snapshot = readEditableFile(f.source, f.roots);
+    store.record(id, f.source, 'note.html', snapshot, '# Draft', true);
+    assert.equal(store.hasPending(f.source, snapshot.canonicalPath), true);
+    store.record(id, f.source, 'note.html', snapshot, '# Draft', false);
+    assert.equal(store.hasPending(f.source, snapshot.canonicalPath), false);
+    writeFileSync(path.join(directory, id + '.json'), '{broken');
+    assert.equal(store.hasPending(f.source, snapshot.canonicalPath), true);
+  } finally { f.cleanup(); }
+});
