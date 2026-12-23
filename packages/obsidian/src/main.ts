@@ -4,7 +4,7 @@ import { stat, lstat, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { loadCatalog, findSource, sourceIdentity, workspaceDirectory } from './core/catalog';
-import { canonicalFile, readBoundedFile } from './core/files';
+import { canonicalFile, createBlankFile, isMissingFile, readBoundedFile, trashCandidate } from './core/files';
 import { DocumentServer } from './core/server';
 import { ShelfSearch } from './core/search';
 import { fetchGitHubMarkdown } from './core/remote';
@@ -19,7 +19,7 @@ import { RecoveryStore } from './core/editing';
 import { IndexSources } from './core/index-sources';
 import { MAX_SEARCH_CHARACTERS, type SearchContent } from './core/search-text';
 import { watchScope } from '../../local/watch-scope.mjs';
-import { AddModal, ProjectPicker, pickSources } from './ui/add';
+import { AddModal, ProjectPicker, pickBlankFile, pickSources } from './ui/add';
 import { prepareAddition, commitAddition, prepareRemoval, removeFromShelf, prepareProjectRemoval, removeProjectFromShelf, prepareFolderRemoval, removeFolderFromShelf, documentLayout } from '../../local/shelf.mjs';
 import { documentTree, type DocumentTreeNode, type FolderSegment } from '@docshelf/core/directories';
 import { unreadSources } from '@docshelf/core/read-state';
@@ -100,6 +100,7 @@ export default class DocShelfPlugin extends Plugin {
     this.addCommand({ id: 'open-shelf', name: 'Open shelf', callback: () => { void this.openShelf(); } });
     this.addCommand({ id: 'search', name: 'Search documents', callback: () => new SearchModal(this).open() });
     this.addCommand({ id: 'add', name: 'Add…', callback: () => this.showAdd() });
+    this.addCommand({ id: 'create-blank', name: 'Create blank file…', callback: () => this.showCreate() });
     this.addCommand({ id: 'reload', name: 'Reload shelf and documents', callback: () => { void this.refresh(); } });
     this.addCommand({ id: 'configure', name: 'Configure shelf', callback: () => this.showSettings() });
     this.addCommand({ id: 'recovery', name: 'Reveal Markdown recovery files', callback: () => this.revealRecovery() });
@@ -238,7 +239,8 @@ export default class DocShelfPlugin extends Plugin {
           }
         } catch (error) {
           const failure = message(error);
-          failures.push(`${artifact.title}: ${failure}`);
+          if (isMissingFile(error) && artifact.sourcePath) artifact.missing = true;
+          else failures.push(`${artifact.title}: ${failure}`);
           revisions.set(artifact.route, createHash('sha256').update(JSON.stringify([artifact, failure])).digest('hex'));
         }
       }
@@ -252,7 +254,7 @@ export default class DocShelfPlugin extends Plugin {
       void this.readAnnouncements();
       this.shelfMissing = false;
       this.server.setCatalog(catalog, settings.runHtmlScripts);
-      await this.search.replace(catalog.artifacts, contents, () => !this.disposed && settings === this.settings);
+      await this.search.replace(this.visibleArtifacts, contents, () => !this.disposed && settings === this.settings);
       if (this.disposed || settings !== this.settings) return;
       this.revisions = revisions;
       this.error = this.readStatusError || failures[0] || '';
@@ -490,6 +492,7 @@ export default class DocShelfPlugin extends Plugin {
   }
 
   async openArtifact(artifact: Artifact, range: LineRange | null = null, hash = '', target?: WorkspaceLeaf, query?: string): Promise<void> {
+    if (artifact.missing || this.catalog?.artifacts.find(item => item.id === artifact.id)?.missing) { void this.refresh(); return; }
     // Start navigation immediately. Waiting for storage here lets the host's
     // native link handling open a vault-file tab before our view takes over.
     const reading = this.markArtifactsRead([artifact]);
@@ -514,6 +517,17 @@ export default class DocShelfPlugin extends Plugin {
     await reading;
   }
 
+  /** Missing sources stay registered and watched, but aren't shown or searchable. */
+  get visibleArtifacts(): Artifact[] { return (this.catalog?.artifacts || []).filter(artifact => !artifact.missing); }
+
+  private editingSource(artifact: Artifact): boolean {
+    return this.nativeViews().some(view => view.artifact?.sourcePath === artifact.sourcePath && view.hasUnsavedEdits)
+      || this.app.workspace.getLeavesOfType(DOCUMENT_VIEW).some(leaf => {
+        const view = leaf.view as DocumentView;
+        return view.artifact?.sourcePath === artifact.sourcePath && view.isEditingText;
+      });
+  }
+
   nativeViews(): NativeMarkdownView[] { return this.app.workspace.getLeavesOfType(NATIVE_MARKDOWN_VIEW).map(leaf => leaf.view).filter((view): view is NativeMarkdownView => view instanceof NativeMarkdownView); }
 
   /** Display segments with stable source identities, keyed by document route. */
@@ -530,6 +544,38 @@ export default class DocShelfPlugin extends Plugin {
 
   revealRecovery(): void {
     shell.showItemInFolder(this.recovery.directory);
+  }
+
+  async showCreate(project = ''): Promise<void> {
+    if (this.disposed || this.pickingSources) return;
+    if (!project) {
+      if (!this.projectPicker) {
+        this.projectPicker = new ProjectPicker(this, name => { void this.showCreate(name); }, () => { this.projectPicker = null; }, true);
+        this.projectPicker.open();
+      }
+      return;
+    }
+    this.pickingSources = true;
+    let created: string | undefined;
+    try {
+      const shelfPath = this.shelfPath();
+      const base = path.dirname(shelfPath);
+      const workspaceRoot = this.settings.workspaceRoot;
+      const source = await pickBlankFile(shelfPath, project);
+      if (!source || this.disposed) return;
+      const roots = await Promise.all([realpath(base), realpath(workspaceDirectory(base, workspaceRoot))]);
+      if (this.shelfPath() !== shelfPath || this.settings.workspaceRoot !== workspaceRoot) throw new Error('The shelf settings changed. Try creating again.');
+      created = await createBlankFile(source, roots);
+      if (this.disposed || this.shelfPath() !== shelfPath || this.settings.workspaceRoot !== workspaceRoot) throw new Error('The shelf settings changed.');
+      if (await canonicalFile(source, roots) !== created) throw new Error('The selected location changed.');
+      // Preserve the selected spelling (including a benign parent alias)
+      // so registration routes remain relative to the shared shelf.
+      await this.addSources([source], project);
+      const artifact = this.catalog && findSource(this.catalog, created);
+      if (artifact && !this.disposed) await this.openArtifact(artifact);
+    } catch (error) {
+      if (!this.disposed) new Notice(created ? `Created ${created}, but could not finish adding/opening it: ${message(error)}. The file has been kept.` : `Could not create file: ${message(error)}`, 8000);
+    } finally { this.pickingSources = false; }
   }
 
   async showAdd(project = ''): Promise<void> {
@@ -590,7 +636,7 @@ export default class DocShelfPlugin extends Plugin {
     const base = path.dirname(shelfPath);
     const workspaceRoot = this.settings.workspaceRoot;
     const roots = await Promise.all([realpath(base), realpath(workspaceDirectory(base, workspaceRoot))]);
-    const commit = (remove: () => Promise<unknown>) => async () => {
+    const commit = (remove: () => Promise<unknown>) => async (_trash = false) => {
       if (this.disposed || this.shelfPath() !== shelfPath || this.settings.workspaceRoot !== workspaceRoot) throw new Error('The shelf settings changed. Close this dialog and try again.');
       await remove();
       await this.refresh();
@@ -607,7 +653,33 @@ export default class DocShelfPlugin extends Plugin {
     }
     const options = { shelfPath, roots, route: target.artifact.route, source: target.artifact.source };
     const prepared = await prepareRemoval(options);
-    return { title: target.artifact.title, documents: 1, folders: 0, foldersExcluded: prepared.foldersExcluded, commit: commit(() => removeFromShelf(options, prepared.revision)) };
+    const artifact = target.artifact;
+    const sourceRoots = artifactRoots(artifact, roots);
+    const candidate = artifact.sourcePath && !this.editingSource(artifact)
+      ? await trashCandidate(artifact.sourcePath, sourceRoots).catch(() => undefined) : undefined;
+    const trashPath = candidate?.file === artifact.canonicalPath ? candidate?.file : undefined;
+    const checkTrash = async () => {
+      if (this.disposed || this.shelfPath() !== shelfPath || this.settings.workspaceRoot !== workspaceRoot) throw new Error('The shelf settings changed. Close this dialog and try again.');
+      if (!trashPath || !candidate || !artifact.sourcePath || this.editingSource(artifact)) throw new Error('Close or save any open editor before moving the original to Trash.');
+      const current = await trashCandidate(artifact.sourcePath, sourceRoots);
+      if (current.file !== candidate.file || current.revision !== candidate.revision) throw new Error('The original file changed. Close this dialog and try again.');
+      return current.file;
+    };
+    return {
+      title: artifact.title, documents: 1, folders: 0, foldersExcluded: prepared.foldersExcluded, trashPath,
+      commit: async (trash = false) => {
+        if (this.disposed || this.shelfPath() !== shelfPath || this.settings.workspaceRoot !== workspaceRoot) throw new Error('The shelf settings changed. Close this dialog and try again.');
+        if (trash) await checkTrash();
+        await removeFromShelf(options, prepared.revision);
+        try {
+          // Remove the registration first so native auto-save cannot recreate
+          // it and a failing shelf write never trashes the original.
+          if (trash) await shell.trashItem(await checkTrash());
+        } catch (error) {
+          throw new Error(`Removed from shelf, but the original was not moved to Trash: ${message(error)}`);
+        } finally { await this.refresh(); }
+      },
+    };
   }
 
   showSettings(): void { new ConfigureModal(this).open(); }

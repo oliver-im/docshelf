@@ -26,7 +26,7 @@ export async function testReportRegressions({ page, poll, workspace, shelfPath, 
     await preserved();
     await rm(otherPath);
     await refresh();
-    assert.match(await page.evaluate(() => app.plugins.getPlugin('docshelf').error), /ENOENT/);
+    assert.equal(await page.evaluate(() => { const plugin = app.plugins.getPlugin('docshelf'); return !plugin.error && !plugin.visibleArtifacts.some(item => item.route === 'examples/other.html'); }), true);
     await preserved();
     await writeFile(otherPath, '<p>Private report body</p>');
     await refresh();

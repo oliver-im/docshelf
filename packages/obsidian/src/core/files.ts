@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { open, realpath, stat } from 'node:fs/promises';
+import { lstat, open, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { outsideWorkspace } from '../../../local/shelf.mjs';
 
@@ -46,4 +46,28 @@ export async function readBoundedFile(file: string, roots: string[], limit: numb
   } finally {
     await handle.close();
   }
+}
+
+/** Missing sources are a normal watcher event, unlike permission or containment failures. */
+export function isMissingFile(error: unknown): boolean {
+  return ['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException)?.code || '');
+}
+
+/** New documents must be created exclusively beneath a checked existing directory. */
+export async function createBlankFile(file: string, roots: string[]): Promise<string> {
+  if (!['.md', '.markdown', '.html', '.htm'].includes(path.extname(file).toLowerCase())) throw new Error('Choose a Markdown or HTML filename.');
+  const parent = await realpath(path.dirname(file));
+  if (!roots.some(root => within(root, parent))) throw outsideWorkspace(file, parent, roots);
+  const target = path.join(parent, path.basename(file));
+  const handle = await open(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW);
+  try { return target; } finally { await handle.close(); }
+}
+
+/** Never trash a symlink target, a newly replaced file, or a changed document. */
+export async function trashCandidate(file: string, roots: string[]): Promise<{ file: string; revision: string }> {
+  const canonical = await canonicalFile(file, roots);
+  const direct = await lstat(file, { bigint: true });
+  const current = await lstat(canonical, { bigint: true });
+  if (!direct.isFile() || !current.isFile() || direct.dev !== current.dev || direct.ino !== current.ino) throw new Error('The source is not an ordinary local file.');
+  return { file: canonical, revision: [current.dev, current.ino, current.size, current.mtimeNs, current.ctimeNs].join(':') };
 }

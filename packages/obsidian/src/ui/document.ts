@@ -1,3 +1,4 @@
+import { isMissingFile } from '../core/files';
 import { ItemView, Menu, Notice, setIcon, setTooltip, type App, type WorkspaceLeaf, type ViewStateResult } from 'obsidian';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
@@ -37,6 +38,7 @@ export class DocumentView extends ItemView {
   private revealAction?: HTMLElement;
   private editAction?: HTMLElement;
   private textEditor?: HtmlTextEditor;
+  get isEditingText(): boolean { return !!this.textEditor; }
   private historyCheckpointed = false;
   private referenceMenu: Menu | null = null;
   // A local report's text selection, which the header copy actions cite.
@@ -237,7 +239,10 @@ export class DocumentView extends ItemView {
       this.updateActions(false);
       const notice = this.contentEl.createDiv({ cls: 'docshelf-document-notice' });
       notice.createEl('h2', { text: this.artifact.title });
-      notice.createEl('p', { text: message(error), cls: 'docshelf-error', attr: { role: 'alert' } });
+      if (isMissingFile(error) && this.artifact.sourcePath) {
+        notice.createEl('p', { text: 'This file is unavailable. DocShelf will refresh when it returns.', cls: 'docshelf-muted' });
+        if (!this.artifact.missing) void this.plugin.refresh();
+      } else notice.createEl('p', { text: message(error), cls: 'docshelf-error', attr: { role: 'alert' } });
       notice.createEl('button', { text: 'Try again' }).onclick = () => { void this.loadDocument(); };
     }
   }

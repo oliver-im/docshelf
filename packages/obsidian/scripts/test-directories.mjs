@@ -151,6 +151,38 @@ export async function testDirectories({ page, poll, workspace, shelfPath }) {
     await page.waitForSelector('.docshelf-remove');
     await poll(() => page.locator('.docshelf-remove button').filter({ hasText: /^Remove$/ }).isEnabled(), 'Remove confirmation did not become ready.');
   };
+  const blank = path.join(workspace, 'blank-file-test.md');
+  await page.evaluate(file => {
+    const dialog = require('@electron/remote').dialog;
+    window.docshelfSavePicker = dialog.showSaveDialog;
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
+  }, blank);
+  await page.getByLabel('Create blank file…', { exact: true }).first().click();
+  await chooseProject();
+  await poll(() => page.evaluate(file => app.plugins.getPlugin('docshelf').catalog.artifacts.some(entry => entry.sourcePath === file), blank), 'Blank file was not created and registered.');
+  assert.equal(await readFile(blank, 'utf8'), '');
+  await poll(() => page.evaluate(file => app.plugins.getPlugin('docshelf').nativeViews().some(view => view.artifact?.sourcePath === file), blank), 'Blank file did not open in the native reader.');
+  await page.evaluate(() => { const dialog = require('@electron/remote').dialog; dialog.showSaveDialog = window.docshelfSavePicker; delete window.docshelfSavePicker; });
+  await openRemove('blank-file-test');
+  const trash = page.locator('.docshelf-remove input[type=checkbox]');
+  assert.equal(await trash.isChecked(), false, 'Trash must never be selected by default.');
+  await trash.check();
+  assert.equal(await page.locator('.docshelf-remove button').filter({ hasText: /^Move to Trash$/ }).isEnabled(), true);
+  // Change the original after confirmation starts. Refuse both the index
+  // mutation and the trash operation rather than acting on stale approval.
+  await writeFile(blank, '# Replaced blank file');
+  await page.locator('.docshelf-remove button').filter({ hasText: /^Move to Trash$/ }).click();
+  await poll(() => page.locator('.docshelf-remove .docshelf-error').filter({ hasText: 'changed' }).count(), 'A changed original was not rejected.');
+  assert.equal(await readFile(blank, 'utf8'), '# Replaced blank file');
+  assert.equal(await page.evaluate(file => app.plugins.getPlugin('docshelf').catalog.artifacts.some(entry => entry.sourcePath === file), blank), true);
+  await page.locator('.docshelf-remove button').filter({ hasText: 'Cancel' }).click();
+  await openRemove('blank-file-test');
+  await trash.check();
+  // Exercise the actual Electron Trash call on a disposable test document.
+  await page.locator('.docshelf-remove button').filter({ hasText: /^Move to Trash$/ }).click();
+  await poll(() => page.evaluate(file => !app.plugins.getPlugin('docshelf').catalog.artifacts.some(entry => entry.sourcePath === file), blank), 'Trash did not remove the document from the index.');
+  await assert.rejects(readFile(blank), { code: 'ENOENT' });
+
   const beforeRemove = await readFile(shelfPath, 'utf8');
   await openRemove('Context document');
   assert.match(await page.locator('.docshelf-remove').textContent(), /original file or remote document will stay untouched/);

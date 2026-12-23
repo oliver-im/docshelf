@@ -176,7 +176,7 @@ export async function testNativeEditing({ page, poll, workspace, shelfPath, shel
   // Missing sources must not be recreated by autosave.
   await setValue(`${original}Missing source draft.\n`);
   await rm(file);
-  await poll(async () => (await problem()).includes('ENOENT'), 'A missing file did not stop editing saves.');
+  await poll(async () => /ENOENT|file is unavailable/i.test(await problem()), 'A missing file did not stop editing saves.');
   assert.ok((await value()).includes('Missing source draft.'));
   await page.evaluate(() => app.plugins.getPlugin('docshelf').nativeViews()[0].save());
   await assert.rejects(readFile(file), { code: 'ENOENT' }, 'Autosave must not recreate a missing source.');
