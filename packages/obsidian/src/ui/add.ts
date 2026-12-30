@@ -12,8 +12,8 @@ export async function pickRepositoryRoot(defaultPath: string, exact: boolean): P
   return result.canceled ? undefined : result.filePaths[0];
 }
 
-export async function confirmRepository(location: string, action: string, message: string): Promise<boolean> {
-  const result = await dialog.showMessageBox({ type: 'question', title: 'DocShelf', message, detail: location, buttons: ['Cancel', action], defaultId: 0, cancelId: 0 });
+export async function confirmRepository(location: string, action: string, message: string, note?: string): Promise<boolean> {
+  const result = await dialog.showMessageBox({ type: 'question', title: 'DocShelf', message, detail: note ? `${location}\n\n${note}` : location, buttons: ['Cancel', action], defaultId: 0, cancelId: 0 });
   return result.response === 1;
 }
 

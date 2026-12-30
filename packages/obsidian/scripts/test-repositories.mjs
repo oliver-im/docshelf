@@ -187,8 +187,9 @@ async function testAttachment({ page, poll, workspace, shelfPath, original }) {
     dialog.showMessageBox = async options => { window.repositoryApprovals.push(options); return { response: 0 }; };
     await app.plugins.getPlugin('docshelf').showAdd();
   }, index);
-  assert.equal(await page.evaluate(() => window.repositoryApprovals.at(-1).detail), repo);
-  assert.match(await page.evaluate(() => window.repositoryApprovals.at(-1).message), /HTML may run scripts/);
+  assert.equal(await page.evaluate(() => window.repositoryApprovals.at(-1).detail), `${repo}\n\nHTML reports may run scripts.`);
+  assert.equal(await page.evaluate(() => window.repositoryApprovals.at(-1).message), 'Trust this repository and its future updates?');
+  assert.deepEqual(await page.evaluate(() => { const { buttons, defaultId, cancelId } = window.repositoryApprovals.at(-1); return { buttons, defaultId, cancelId }; }), { buttons: ['Cancel', 'Attach repository'], defaultId: 0, cancelId: 0 });
   assert.equal(await page.locator('.docshelf-project-picker').count(), 0);
   assert.equal(await readFile(shelfPath, 'utf8'), unchanged, 'Declining attachment must not alter the local shelf.');
   assert.equal(await readFile(index, 'utf8'), indexBytes, 'Declining attachment must not alter the index.');
@@ -197,7 +198,7 @@ async function testAttachment({ page, poll, workspace, shelfPath, original }) {
     require('@electron/remote').dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [repo] });
     app.commands.executeCommandById('docshelf:attach-repository');
   }, repo);
-  await poll(() => page.evaluate(() => !app.plugins.getPlugin('docshelf').pickingSources && window.repositoryApprovals.at(-1).detail.endsWith('/chosen')), 'Explicit Attach command did not finish.');
+  await poll(() => page.evaluate(() => !app.plugins.getPlugin('docshelf').pickingSources && window.repositoryApprovals.at(-1).detail.split('\n')[0].endsWith('/chosen')), 'Explicit Attach command did not finish.');
   assert.equal(await page.evaluate(() => window.repositoryApprovals.length), approvalsBefore + 2);
   assert.equal(await readFile(shelfPath, 'utf8'), unchanged);
   await page.evaluate(async index => {
@@ -211,7 +212,7 @@ async function testAttachment({ page, poll, workspace, shelfPath, original }) {
     await p.showAdd();
   }, index);
   assert.equal(await page.locator('.docshelf-project-picker').count(), 0, 'A selected index must never open project selection.');
-  assert.equal(await page.evaluate(() => window.repositoryApprovals.at(-1).detail), repo);
+  assert.equal(await page.evaluate(() => window.repositoryApprovals.at(-1).detail), `${repo}\n\nHTML reports may run scripts.`);
   assert.equal(await readFile(index, 'utf8'), indexBytes, 'Attachment must not rewrite the index.');
   await poll(() => page.evaluate(() => app.plugins.getPlugin('docshelf').error.includes('duplicate source')), 'No migration overlap warning.');
   const approved = JSON.parse(await readFile(shelfPath, 'utf8'));
