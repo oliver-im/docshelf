@@ -27,7 +27,9 @@ import { renderMarkdownArtifact } from './markdown.mjs';
 import { writeSearchIndex } from './search-index.mjs';
 import { normalizeBasePath } from './site-path.mjs';
 import { acquireSyncLock, describeLockOwner, isProcessAlive } from './watcher-lock.mjs';
-import { documentFolders, documentLayout, expandShelf } from '../packages/local/shelf.mjs';
+import { documentFolders, documentLayout } from '../packages/local/shelf.mjs';
+import { expandCatalog, inventory } from '../packages/local/repositories.mjs';
+import { portableRoute } from '@docshelf/core/repositories';
 
 const scriptsDirectory = path.dirname(fileURLToPath(import.meta.url));
 export const docShelfRoot = path.resolve(scriptsDirectory, '..');
@@ -111,6 +113,8 @@ export function isWithinSourceRoots(roots, candidate) {
  * @property {Artifact[]} artifacts
  * @property {Array<any>} [directories]
  * @property {string[]} [warnings]
+ * @property {string[]} [watchFiles]
+ * @property {Awaited<ReturnType<typeof expandCatalog>>['snapshot']} [repositories]
  */
 
 /**
@@ -175,7 +179,7 @@ export async function loadShelfFrom(shelfPath, options = {}) {
 
   const configuredRoot = options.workspaceRoot || workspaceRoot;
   const roots = await resolveSourceRoots(configuredRoot);
-  const expanded = await expandShelf(parsed, docShelfRoot, [roots.workspace, roots.checkout], { relativeOnly: true, allowUnavailable: true });
+  const expanded = await expandCatalog(parsed, { shelfPath, base: docShelfRoot, roots: [roots.workspace, roots.checkout], relativeOnly: true, allowUnavailable: true });
 
   const routes = new Set();
   const sources = new Set();
@@ -227,6 +231,7 @@ export async function loadShelfFrom(shelfPath, options = {}) {
     }
 
     validateSource(source, index);
+    if (entry.manifestPath && entry.missing) continue;
 
     const sourcePath = path.resolve(docShelfRoot, source);
     const resolvedSource = await realpath(sourcePath).catch(() => null);
@@ -235,6 +240,7 @@ export async function loadShelfFrom(shelfPath, options = {}) {
       throw new Error(`Artifact ${index + 1} source does not exist: ${source}`);
     }
 
+    if (entry.manifestPath && resolvedSource !== sourcePath) throw new Error('A repository source was replaced by a link.');
     const sourceStats = await stat(resolvedSource);
     if (!sourceStats.isFile()) {
       throw new Error(`Artifact ${index + 1} source is not a file: ${source}`);
@@ -266,9 +272,9 @@ export async function loadShelfFrom(shelfPath, options = {}) {
   }
 
   /** @type {Shelf} */
-  const shelf = { version: /** @type {1 | 2} */ (parsed.version), artifacts, directories: expanded.directories, warnings: expanded.warnings };
+  const shelf = { version: /** @type {1 | 2} */ (parsed.version), artifacts, directories: expanded.directories, warnings: expanded.warnings, repositories: expanded.snapshot, watchFiles: expanded.watchFiles };
   shelfSourceRoots.set(shelf, roots);
-  shelfConfigurations.set(shelf, { shelfPath, contents, options, membership: JSON.stringify(artifacts.map(entry => [entry.source, entry.route, entry.sourcePath])) });
+  shelfConfigurations.set(shelf, { shelfPath, contents, options, membership: JSON.stringify([artifacts, expanded.directories, expanded.snapshot.signature]) });
   return shelf;
 }
 
@@ -355,6 +361,17 @@ export async function syncArtifacts(shelf, options = {}) {
   }
 }
 
+/** Loading and synchronization can be separated by an arbitrarily long lock wait.
+ * @param {Shelf} shelf */
+async function checkRepositoryInputs(shelf) {
+  const snapshot = shelf.repositories;
+  const local = shelfConfigurations.get(shelf);
+  if (!snapshot || !local || !snapshot.roots.length && !snapshot.attached.length) return;
+  if (await readFile(local.shelfPath, 'utf8') !== local.contents || (await inventory(snapshot)).signature !== snapshot.signature) {
+    throw new Error('The approved repositories or indexes changed. Reload the shelf before syncing.');
+  }
+}
+
 /** @param {Shelf} shelf */
 async function replaceGeneratedArtifacts(shelf) {
   const publicRoot = path.join(docShelfRoot, 'public');
@@ -384,7 +401,9 @@ async function replaceGeneratedArtifacts(shelf) {
     }
     await rename(artifactStagingRoot, artifactBuildRoot);
 
+    await checkRepositoryInputs(shelf);
     const sourceSnapshots = await readArtifactSources(shelf);
+    await checkRepositoryInputs(shelf);
     const revisionEntries = [];
 
     for (const artifact of shelf.artifacts) {
@@ -548,11 +567,11 @@ export function artifactBuildIntegration(shelf) {
  */
 export async function artifactSourcesMatch(shelf, revisionState) {
   const configuration = shelfConfigurations.get(shelf);
-  if (configuration && shelf.directories?.length) {
+  if (configuration && (shelf.directories?.length || shelf.repositories?.roots.length || shelf.repositories?.attached.length)) {
     try {
       if (await readFile(configuration.shelfPath, 'utf8') !== configuration.contents) return false;
       const current = await loadShelfFrom(configuration.shelfPath, configuration.options);
-      if (JSON.stringify(current.artifacts.map(entry => [entry.source, entry.route, entry.sourcePath])) !== configuration.membership) return false;
+      if (shelfConfigurations.get(current)?.membership !== configuration.membership) return false;
     } catch { return false; }
   }
   const expected = new Map(
@@ -756,6 +775,7 @@ function createRevisionState(shelf, artifacts) {
     shelfRevision: contentRevision(
       JSON.stringify({
         folderGroups: shelfFolderGroups(shelf),
+        sources: shelf.artifacts.map(artifactSourceId),
         artifacts: shelf.artifacts.map(({ project, route, title, description, embedUrl, format }, index) => ({
           project,
           route,
@@ -821,12 +841,7 @@ export function validateRoute(route, index) {
     throw new Error(`Artifact ${index + 1} route must be relative and use forward slashes.`);
   }
 
-  const segments = route.split('/');
-  if (
-    segments.some((segment) => !/^[a-z0-9][a-z0-9._-]*$/.test(segment)) ||
-    path.posix.normalize(route) !== route ||
-    !route.endsWith('.html')
-  ) {
+  if (!portableRoute(route)) {
     throw new Error(`Artifact ${index + 1} has an invalid route: ${route}`);
   }
 }

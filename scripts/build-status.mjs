@@ -41,10 +41,11 @@ export class BuildStatusReporter {
     return this.write('building', { serving, finishedAt: null, error: null });
   }
 
-  /** @param {boolean} serving */
-  ready(serving) {
+  /** @param {boolean} serving @param {string[]} [warnings] */
+  ready(serving, warnings = []) {
     this.assertAttempt();
     return this.write('ready', {
+      ...(warnings.length && { warning: boundedText(warnings.join(' '), maxMessageLength) }),
       serving,
       finishedAt: this.timestamp(),
       error: null,
@@ -77,7 +78,7 @@ export class BuildStatusReporter {
 
   /**
    * @param {'starting' | 'building' | 'ready' | 'failed'} state
-   * @param {{ serving: boolean, finishedAt: string | null, error: BuildStatusError | null }} values
+   * @param {{ serving: boolean, finishedAt: string | null, error: BuildStatusError | null, warning?: string }} values
    */
   write(state, values) {
     return writeBuildStatus(this.filePath, {
@@ -91,6 +92,7 @@ export class BuildStatusReporter {
       reasons: this.reasons,
       serving: values.serving,
       error: values.error,
+      ...(values.warning && { warning: values.warning }),
     });
   }
 }

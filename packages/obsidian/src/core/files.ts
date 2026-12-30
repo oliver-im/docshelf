@@ -16,17 +16,19 @@ export async function canonicalFileInfo(file: string, roots: string[]) {
   return { path: resolved, info };
 }
 
-export async function canonicalFile(file: string, roots: string[]): Promise<string> {
-  return (await canonicalFileInfo(file, roots)).path;
+export async function canonicalFile(file: string, roots: string[], direct = false): Promise<string> {
+  const canonical = (await canonicalFileInfo(file, roots)).path;
+  if (direct && canonical !== file) throw new Error('A repository source was replaced by a link.');
+  return canonical;
 }
 
 /** Open a checked target and read a bounded snapshot. Never open sources for writing. */
-export async function readBoundedFile(file: string, roots: string[], limit: number): Promise<Buffer> {
-  const resolved = await canonicalFile(file, roots);
+export async function readBoundedFile(file: string, roots: string[], limit: number, direct = false): Promise<Buffer> {
+  const resolved = await canonicalFile(file, roots, direct);
   const handle = await open(resolved, constants.O_RDONLY | (constants.O_NOFOLLOW || 0));
   try {
     const opened = await handle.stat();
-    const currentPath = await canonicalFile(file, roots);
+    const currentPath = await canonicalFile(file, roots, direct);
     const current = await stat(currentPath);
     if (currentPath !== resolved || opened.dev !== current.dev || opened.ino !== current.ino) {
       throw new Error('Source changed while opening it. Try again.');

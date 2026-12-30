@@ -3,6 +3,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { parse, serialize, type DefaultTreeAdapterTypes } from 'parse5';
 import { ASSET_TYPES } from './catalog';
+import { assertSnapshot } from '../../../local/repositories.mjs';
 import { readBoundedFile } from './files';
 import { MAX_ASSET_BYTES, MAX_DOCUMENT_BYTES, artifactRoots, type Artifact, type Catalog } from './types';
 
@@ -97,7 +98,9 @@ export class DocumentServer {
       if (!document && !artifact.assets?.includes(relative)) { finish(404, 'Asset is not registered'); return; }
       if (document && artifact.kind !== 'html') { finish(404, 'Not an HTML document'); return; }
       const sourcePath = document ? artifact.sourcePath : path.resolve(path.dirname(artifact.sourcePath), relative);
-      const content = await readBoundedFile(sourcePath, artifactRoots(artifact, catalog.roots), document ? MAX_DOCUMENT_BYTES : MAX_ASSET_BYTES);
+      assertSnapshot(artifact, true);
+      const content = await readBoundedFile(sourcePath, artifactRoots(artifact, catalog.roots), document ? MAX_DOCUMENT_BYTES : MAX_ASSET_BYTES, !!artifact.manifestPath);
+      assertSnapshot(artifact, true);
       const body = document ? Buffer.from(this.rewriteHtml(content.toString('utf8'), artifact, catalog)) : content;
       const type = document ? 'text/html; charset=utf-8' : ASSET_TYPES[path.extname(relative).toLowerCase()];
       response.writeHead(200, {

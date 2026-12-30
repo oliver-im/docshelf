@@ -12,6 +12,7 @@ declare module 'electron' {
 
 declare module '@electron/remote' {
   export const dialog: {
+    showMessageBox(options: { type: string; title: string; message: string; detail: string; buttons: string[]; defaultId: number; cancelId: number }): Promise<{ response: number }>;
     showSaveDialog(options: { title: string; buttonLabel: string; defaultPath: string; filters: { name: string; extensions: string[] }[] }): Promise<{ canceled: boolean; filePath?: string }>;
     showOpenDialog(options: { title: string; buttonLabel: string; properties: string[]; defaultPath: string }): Promise<{ canceled: boolean; filePaths: string[] }>;
   };

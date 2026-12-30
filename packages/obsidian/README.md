@@ -6,7 +6,7 @@ Edit registered local Markdown in Obsidian's native editor, browse and edit stat
 
 ## Install
 
-Requires desktop Obsidian **1.13.7 or later**. Open the [community listing](https://community.obsidian.md/plugins/docshelf) for the installation link and current review scorecard. The full packaged runtime suite for this **desktop beta** passes on macOS with Obsidian 1.14.5; earlier focused shared-read checks cover Obsidian 1.13.7. Windows and Linux are not yet verified.
+Requires desktop Obsidian **1.13.7 or later**. Open the [community listing](https://community.obsidian.md/plugins/docshelf) for the installation link and current review scorecard. The full packaged runtime suite for this **desktop beta** passes on macOS with Obsidian 1.16.2. Earlier focused shared-read checks cover Obsidian 1.13.7. Windows and Linux are not yet verified.
 
 **[Download DocShelf for Obsidian ZIP][obsidian-download]** · [Release notes][obsidian-release]
 
@@ -43,15 +43,16 @@ Keep the installed `data.json` and `recovery/` directory; do not replace or dele
 
 ## Register documents
 
-Use the shelf’s **+** button, **DocShelf: Add…**, or **Add…** from a right-click menu. The top-level action first lets you choose an existing project or type a new name. Right-clicking a project heading or document uses that project directly. On macOS, choose files, folders, or a mixture and click **Add** in the combined picker to register them immediately; there is no confirmation window afterward. Cancelling either chooser makes no changes. Other platforms accept paths in the Add form. Use the adjacent **Create blank file…** action (also in right-click menus and the command palette) to choose a project and save a new Markdown or HTML file, register it and open it. Existing files are never overwritten. File creation and Trash validate local paths and identities immediately before acting, but portable filesystem and OS Trash calls are not atomic against another process concurrently replacing the selected path. Use trusted local directories. Folders include supported documents recursively and update automatically. Existing individual registrations keep their titles and links. See [adding files and folders](../../docs/folders.md) for exclusions, limits, and version 2 shelves.
+To follow a project across devices, choose **DocShelf: Attach one repository…** to approve only its `docshelf.json`. To discover new clones automatically, use **DocShelf: Trust repository root…** for a dedicated parent. All current and future direct children of that parent can supply an index. Only trust folders you control. HTML may run scripts. The plugin watches these indexes and their registered documents. Review the destination before changing a repository. See [repository catalogs](../../docs/repository-catalogs.md) for setup, migration, conflicts and limits.
+
+Use the shelf’s **+** button, **DocShelf: Add…**, or **Add…** from a right-click menu. The top-level action first lets you choose an existing project or type a new name. Right-clicking a project heading or document uses that project directly. On macOS, choose files, folders, or a mixture and click **Add** in the combined picker to register local entries immediately. Repository changes require confirmation. Cancelling either chooser makes no changes. Other platforms accept paths in the Add form. Use the adjacent **Create blank file…** action (also in right-click menus and the command palette) to choose a project and save a new Markdown or HTML file, register it and open it. Existing files are never overwritten. File creation and Trash validate local paths and identities immediately before acting, but portable filesystem and OS Trash calls are not atomic against another process concurrently replacing the selected path. Use trusted local directories. Folders include supported documents recursively and update automatically. Existing individual registrations keep their titles and links. See [adding files and folders](../../docs/folders.md) for exclusions, limits, and version 2 shelves.
 
 The default shelf is `shelf.local.json` in your vault. Create it using the
 empty-state button or copy the empty `shelf.json` template. Edit registrations
 with your editor or an agent. DocShelf watches the shelf and registered files.
 Missing or unreadable sources and assets are reported without stopping other
 documents from refreshing. Their registrations stay on the shelf so they can
-recover when the files return. The shelf validation command still requires
-every registered file to be available.
+recover when the files return. The shelf validation command requires files registered directly in the local shelf to be available. It reports repository problems in `warnings`.
 
 ```json
 {
@@ -238,7 +239,7 @@ being reachable and allowing the public page to load.
 
 ## File access and network disclosure
 
-DocShelf reads explicitly registered files outside the vault so project-owned documents can stay in their original folders. Native Markdown editing and explicit HTML wording edits write to the registered original file after recovery and conflict checks. The HTML reading and Source views, remote sources, and assets are read-only. The plugin also writes settings, private recovery records, and the shelf file when you add or remove entries; the first addition creates the shelf file if it does not exist.
+DocShelf reads explicitly registered files outside the vault so project-owned documents can stay in their original folders. Native Markdown editing and explicit HTML wording edits write to the registered original file after recovery and conflict checks. The HTML reading and Source views, remote sources, and assets are read-only. The plugin also writes settings, private recovery records and the local shelf. Confirmed repository registrations change the owning `docshelf.json`. **Create blank file…** creates a new original. Optional Trash moves an eligible original after removing its registration.
 
 Interactive HTML runs in a separate, nonpersistent Electron webview session
 with Node disabled, context isolation, sandboxing, and web security. It loads
@@ -317,5 +318,5 @@ MIT. URL and line-range helpers are shared with the web app through `@docshelf/c
 See the repository [security policy](../../SECURITY.md) and
 [plugin architecture](docs/architecture.md) for the file-access boundaries.
 
-[obsidian-download]: https://github.com/oliver-im/docshelf/releases/download/0.13.0/docshelf-0.13.0.zip
-[obsidian-release]: https://github.com/oliver-im/docshelf/releases/tag/0.13.0
+[obsidian-download]: https://github.com/oliver-im/docshelf/releases/download/0.14.0/docshelf-0.14.0.zip
+[obsidian-release]: https://github.com/oliver-im/docshelf/releases/tag/0.14.0

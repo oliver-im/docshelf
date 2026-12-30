@@ -21,6 +21,10 @@ not your own while investigating.
 DocShelf Web and the Obsidian plugin share URL helpers and can share registrations,
 but use different rendering and file-access boundaries.
 
+### Repository catalogs
+
+[Attaching a repository](docs/repository-catalogs.md) approves only its top-level `docshelf.json`, including regular-file updates in the same directory. The local approval binds to the directory’s path and filesystem identity. Trusting a parent authorizes indexes from all current and future direct child directories, including folders without Git. Only select a dedicated parent you control. HTML may run scripts and load remote resources. Keep the local shelf private. A writer of that file can change the list of approved roots. Repository indexes cannot grant trust. Their local sources must stay within their own directory and the existing workspace boundary. Discovery rejects traversal and symbolic links. Both apps check the local approval and index revisions before replacing a registration file. Other tools such as Git do not share these locks.
+
 ### DocShelf Web and its local server
 
 - Registered local HTML may run scripts, but only inside an opaque sandbox (`allow-scripts allow-forms allow-downloads allow-popups`, without `allow-same-origin`). The viewer frames it with that sandbox, and the loopback watcher and development server also send it as a `Content-Security-Policy` header, including for direct artifact URLs. Sandboxed HTML cannot read DocShelf's storage or DOM or use its local actions; navigation and theme changes pass through narrowly scoped messages. Static hosts that cannot send headers rely on the frame sandbox alone.
@@ -42,7 +46,7 @@ but use different rendering and file-access boundaries.
   added to a shelf file.
 - Generated cleanup is limited to marked runtime output and the managed
   symlink tree.
-- The loopback watcher offers local actions: revealing a registered source in Finder on macOS, and adding or removing shelf registrations. Each requires a same-origin JSON POST with a watcher-specific token and a custom request header. Reveal resolves a registered route and never accepts a path. Add accepts paths, then applies the shared registration checks: workspace containment, relative saved sources, locked baseline revisions, and bounded folder discovery that skips descendant symlinks. Removal changes only the shelf file. No action accepts shell commands, and local actions are disabled on non-loopback listeners and never included in static hosting.
+- The loopback watcher offers local actions: revealing a registered source in Finder on macOS, trusting a repository root and adding or removing registrations. Each requires a same-origin JSON POST with a watcher-specific token and a custom request header. Reveal resolves a registered route and never accepts a path. Add accepts paths, then applies the shared registration checks: workspace containment, relative saved sources, locked baseline revisions, and bounded folder discovery that skips descendant symlinks. Add and Remove write one registration file, either the local shelf or an approved repository index. No action accepts shell commands, and local actions are disabled on non-loopback listeners and never included in static hosting.
 - The watcher binds to loopback by default and restricts loopback Host headers.
   Setting `DOCSHELF_HOST` to a non-loopback interface deliberately exposes the
   shelf to that network and does not add authentication or transport
@@ -58,7 +62,7 @@ but use different rendering and file-access boundaries.
   reduces data-loss risk; the checks are not an atomic lock against other
   applications writing at exactly the same time.
 - The Obsidian **Edit text** mode writes eligible plain-text spans in registered local HTML. It checks live registration before opening and saving, checkpoints recovery, and verifies the canonical target, file identity, and baseline before writing. Its static preview cannot run report scripts or load assets. The HTML reading and Source views, remote documents, and assets remain read-only.
-- Recovery records contain private baseline and draft text under the installed plugin's `recovery/` directory. They must not be published. The plugin also stores settings and writes the shelf file when the user adds or removes entries, creating it on the first addition.
+- Recovery records contain private baseline and draft text under the installed plugin's `recovery/` directory. They must not be published. Settings stay in the plugin directory. Registrations go to the local shelf or owning repository index. Explicit blank-file creation uses exclusive creation. Optional Trash checks the original and pending drafts and removes the registration first. The operating system cannot atomically combine Trash with a registration change.
 - Local HTML runs in a sandboxed webview with Node disabled and a nonpersistent
   session separate from Obsidian. Changing the report's route or source identity
   creates a new partition; same-report reloads keep their browser storage.

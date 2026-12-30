@@ -12,9 +12,9 @@ interface IndexedSource extends SearchContent { identity: string; revision: stri
 export class IndexSources {
   private entries = new Map<string, IndexedSource>();
 
-  async read(file: string, roots: string[], textBudget: number): Promise<IndexedSource> {
+  async read(file: string, roots: string[], textBudget: number, direct = false): Promise<IndexedSource> {
     try {
-      const canonical = await canonicalFile(file, roots);
+      const canonical = await canonicalFile(file, roots, direct);
       const info = await stat(canonical, { bigint: true });
       const identity = [canonical, info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':');
       const previous = this.entries.get(file);
@@ -22,7 +22,7 @@ export class IndexSources {
         if (previous.length > textBudget) previous.body = undefined;
         return previous;
       }
-      const bytes = await readBoundedFile(file, roots, MAX_DOCUMENT_BYTES);
+      const bytes = await readBoundedFile(file, roots, MAX_DOCUMENT_BYTES, direct);
       const kind = ['.html', '.htm'].includes(path.extname(file).toLowerCase()) ? 'html' : 'markdown';
       const entry = { identity, revision: createHash('sha256').update(bytes).digest('hex'), ...searchContent(bytes.toString('utf8'), kind) };
       if (entry.length > textBudget) entry.body = undefined;

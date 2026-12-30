@@ -78,8 +78,8 @@ export function readEditableFile(file: string, roots: string[], expectedCanonica
  * The caller persists recovery before calling this. Other applications do not
  * share a lock with us; the checks are conflict detection, not a filesystem CAS.
  */
-export function saveEditableFile(file: string, roots: string[], baseline: FileSnapshot, text: string): FileSnapshot {
-  return saveEditableBytes(file, roots, baseline, encodeText(text, baseline.bytes));
+export function saveEditableFile(file: string, roots: string[], baseline: FileSnapshot, text: string, strict = false): FileSnapshot {
+  return saveEditableBytes(file, roots, baseline, encodeText(text, baseline.bytes), strict);
 }
 
 export function saveEditableBytes(file: string, roots: string[], baseline: FileSnapshot, bytes: Buffer, strict = false): FileSnapshot {

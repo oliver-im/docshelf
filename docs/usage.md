@@ -12,7 +12,9 @@ See the [README](https://github.com/oliver-im/docshelf/blob/main/README.md#get-s
 
 Use the header’s **+** button or right-click the shelf, a project heading, or a document and choose **Add…**. Enter file or folder paths, optionally choose a project, preview the discovered documents, then add them. Folders are recursive and update automatically. Local registration requires the running loopback watcher; static sites support public-document imports only. See [adding files and folders](folders.md) for exclusions, version 2 shelves, and update behavior.
 
-The web app reads registrations from the ignored `shelf.local.json` in the
+To share a project across devices, use **+ → Attach one repository** and select its directory. Only approve folders you trust. HTML may run scripts. For automatic discovery of new clones, approve a dedicated parent where you trust every current and future direct child. See [repository catalogs](repository-catalogs.md).
+
+The web app reads local registrations from the ignored `shelf.local.json` in the
 DocShelf checkout. On macOS, `npm run setup` creates a first shelf containing
 the README. For a new foreground installation, copy `.github/pages-shelf.json`
 to `shelf.local.json` to start with the same example, or copy the empty
@@ -69,7 +71,7 @@ Pins are saved per shelf in this browser. Other tabs at the same site update aut
 | Browser-imported GitHub Markdown | Source link in browser storage; fetched again on reload | No | Public HTTPS `.md` or `.markdown` file |
 | Published Claude Artifact | Claude-hosted cross-origin embed | No | Exact published Artifact URL and DocShelf origin allowed by its owner |
 
-Register only local HTML you trust: it can run scripts with DocShelf's origin.
+Register only local HTML you trust. Its scripts run in an opaque sandbox in the viewer.
 GitHub Markdown is sanitized, but its images and links can contact remote sites.
 Keep the server's default loopback binding for a personal shelf. See the
 [security policy](https://github.com/oliver-im/docshelf/blob/main/SECURITY.md).

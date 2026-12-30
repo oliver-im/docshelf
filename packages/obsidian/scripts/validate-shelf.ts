@@ -16,6 +16,7 @@ try {
   const vault = option('--vault');
   console.log(JSON.stringify({
     shelf: catalog.shelfPath,
+    warnings: catalog.warnings,
     documents: catalog.artifacts.map(artifact => ({ title: artifact.title, kind: artifact.kind, source: artifact.sourcePath || artifact.source, route: artifact.route, ...(vault ? { url: createPermalink(vault, artifact, null) } : {}) })),
   }, null, 2));
 } catch (error) { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; }

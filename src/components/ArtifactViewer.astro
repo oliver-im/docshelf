@@ -114,6 +114,13 @@ const blankFrameUrl = 'about:blank';
         </button>
       </div>
 
+      <label hidden>Register
+        <select name="trust">
+          <option value="">Files, folders, or URL</option>
+          <option value="exact">Attach one repository</option>
+          <option value="parent">Trust all repositories in a dedicated folder</option>
+        </select>
+      </label>
       <label for="import-document-url">Files, folders, or URL</label>
       <textarea
         id="import-document-url"
@@ -139,6 +146,8 @@ const blankFrameUrl = 'about:blank';
       />
 
       <p class="import-note" id="import-document-note">
+        <span data-docshelf-attach-note hidden>Enter the absolute path to the repository containing docshelf.json. Only that index and its future updates are approved. HTML may run scripts.</span>
+        <span data-docshelf-trust-note hidden>Enter one absolute folder path. DocShelf will automatically load docshelf.json from all current and future direct child folders. Only trust a workspace you control. HTML may run scripts.</span>
         <span data-docshelf-local-add-note>Folders include subfolders and update automatically. Paths are relative to the shelf file. You can review discovered documents before adding them.</span>
         <span data-docshelf-remote-add-note hidden>Public GitHub Markdown works immediately. For Claude, the owner must add
         <strong data-docshelf-import-origin></strong> to the Artifact’s allowed domains. Imports
@@ -207,6 +216,7 @@ const blankFrameUrl = 'about:blank';
   interface BuildStatus {
     version: number;
     state: 'starting' | 'building' | 'ready' | 'failed';
+    warning?: string;
     error: { message: string; details: string | null } | null;
   }
 
@@ -256,10 +266,16 @@ const blankFrameUrl = 'about:blank';
         const status = (await response.json()) as BuildStatus;
         if (!validBuildStatus(status)) return;
 
+        const label = banner.querySelector('strong');
         if (status.state === 'failed' && status.error) {
+          if (label) label.textContent = 'Rebuild failed.';
           message.textContent = status.error.details
             ? `${status.error.message}: ${status.error.details}`
             : status.error.message;
+          banner.hidden = false;
+        } else if (status.state === 'ready' && typeof status.warning === 'string') {
+          if (label) label.textContent = 'Shelf warning.';
+          message.textContent = status.warning;
           banner.hidden = false;
         } else {
           message.textContent = '';
@@ -659,6 +675,7 @@ const blankFrameUrl = 'about:blank';
       const dialog = root.querySelector<HTMLDialogElement>('[data-docshelf-import-dialog]');
       const form = root.querySelector<HTMLFormElement>('[data-docshelf-import-form]');
       const sourceInput = form?.elements.namedItem('source');
+      const trust = form?.querySelector<HTMLSelectElement>('[name="trust"]');
       const titleInput = form?.elements.namedItem('title');
       const projectInput = form?.elements.namedItem('project');
       const preview = root.querySelector<HTMLElement>('[data-docshelf-add-preview]');
@@ -673,7 +690,7 @@ const blankFrameUrl = 'about:blank';
         !dialog ||
         !form ||
         !(sourceInput instanceof HTMLTextAreaElement) ||
-        !(titleInput instanceof HTMLInputElement) ||
+        !trust || !(titleInput instanceof HTMLInputElement) ||
         !(projectInput instanceof HTMLInputElement) || !preview ||
         !error ||
         !origin ||
@@ -692,21 +709,35 @@ const blankFrameUrl = 'about:blank';
       let localToken = '';
       const resetPreview = () => {
         const remote = /^https?:/i.test(sourceInput.value.trim());
-        root.querySelector<HTMLElement>('[data-docshelf-local-add-note]')!.hidden = remote;
-        root.querySelector<HTMLElement>('[data-docshelf-remote-add-note]')!.hidden = !remote;
-        root.querySelector<HTMLElement>('[data-docshelf-local-project]')!.hidden = remote;
-        projectInput.hidden = remote;
+        const exact = trust.value === 'exact';
+        root.querySelector<HTMLElement>('[data-docshelf-attach-note]')!.hidden = !exact;
+        root.querySelector<HTMLElement>('[data-docshelf-trust-note]')!.hidden = trust.value !== 'parent';
+        root.querySelector<HTMLElement>('[data-docshelf-local-add-note]')!.hidden = remote || !!trust.value;
+        form.querySelector('label[for="import-document-url"]')!.textContent = exact ? 'Repository folder' : trust.value ? 'Trusted repository root' : 'Files, folders, or URL';
+        sourceInput.placeholder = exact ? 'Absolute path to one repository' : trust.value ? 'Absolute path to the parent of your repositories' : 'One local path per line, or a public document URL';
+        titleInput.hidden = !!trust.value;
+        form.querySelector<HTMLLabelElement>('label[for="import-document-title"]')!.hidden = !!trust.value;
+        root.querySelector<HTMLElement>('[data-docshelf-remote-add-note]')!.hidden = !remote || !!trust.value;
+        root.querySelector<HTMLElement>('[data-docshelf-local-project]')!.hidden = remote || !!trust.value;
+        projectInput.hidden = remote || !!trust.value;
         localRevision = '';
         preview.replaceChildren();
         if (!importSubmitButton.disabled) importSubmitButton.textContent = remote ? 'Add' : 'Preview';
       };
       for (const input of [sourceInput, titleInput, projectInput]) input.addEventListener('input', resetPreview);
+      trust.addEventListener('change', () => {
+        sourceInput.value = '';
+        error.hidden = true;
+        resetPreview();
+        sourceInput.focus();
+      });
       const loadLocalCapability = async () => {
         const response = await fetch(`${basePath}__docshelf/local-actions`, { cache: 'no-store', headers: { 'X-DocShelf-Request': 'document-actions' } });
         if (!response.ok) throw new Error('Local files and folders can be added from the running local DocShelf app.');
         const capability = await response.json();
         if (!capability.add || typeof capability.token !== 'string') throw new Error('Restart the local DocShelf watcher to enable adding files and folders.');
         localToken = capability.token;
+        trust.parentElement!.hidden = false;
       };
       origin.textContent = window.location.origin;
       forgetButton.hidden = importedArtifacts.length === 0;
@@ -751,7 +782,7 @@ const blankFrameUrl = 'about:blank';
         const source = sourceInput.value.trim();
         const claudeSource = parseClaudeArtifactUrl(source);
         const markdownSource = parseGitHubMarkdownUrl(source);
-        if (!claudeSource && !markdownSource) {
+        if (!!trust.value || !claudeSource && !markdownSource) {
           if (!source || /^https?:/i.test(source)) {
             error.textContent = 'Enter local paths, a public GitHub Markdown file, or a published Claude Artifact URL.';
             error.hidden = false;
@@ -763,11 +794,12 @@ const blankFrameUrl = 'about:blank';
           try {
             await loadLocalCapability();
             const committing = !!localRevision;
-            const values = { sources: source.split('\n').map(value => value.trim()).filter(Boolean), project: projectInput.value.trim(), title: titleInput.value.trim() };
+            const action = trust.value ? (committing ? 'trust' : 'trust-preview') : (committing ? 'add' : 'preview');
+            const values = trust.value ? { root: source, exact: trust.value === 'exact' } : { sources: source.split('\n').map(value => value.trim()).filter(Boolean), project: projectInput.value.trim(), title: titleInput.value.trim() };
             const response = await fetch(`${basePath}__docshelf/register`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'X-DocShelf-Request': 'document-actions', 'X-DocShelf-Token': localToken },
-              body: JSON.stringify({ ...values, action: committing ? 'add' : 'preview', ...(committing ? { revision: localRevision } : {}) }),
+              body: JSON.stringify({ ...values, action, ...(committing ? { revision: localRevision } : {}) }),
             });
             const result = await response.json();
             if (!response.ok) throw new Error(result.error || 'Could not add the selected paths.');
@@ -781,8 +813,15 @@ const blankFrameUrl = 'about:blank';
             } else {
               localRevision = result.revision;
               preview.replaceChildren();
+              if (trust.value) {
+                preview.textContent = trust.value === 'exact'
+                  ? `Attach only ${result.root}/docshelf.json and its future updates? HTML can run scripts. Add and Remove will update this index.`
+                  : `Trust all current and future repositories directly under ${result.root}? Their HTML can run scripts. Add and Remove will update their docshelf.json files.`;
+                return;
+              }
               const summary = document.createElement('p');
               summary.textContent = `${result.documents.length} new document(s), ${result.foldersAdded} new watched folder(s), ${result.moved.length} existing document(s) moved.`;
+              if (result.destination) summary.textContent += ` This updates ${result.destination}.`;
               const list = document.createElement('ul');
               for (const item of result.documents.slice(0, 100)) {
                 const row = document.createElement('li'); row.textContent = `${item.title} — ${item.source}`; list.append(row);
@@ -874,7 +913,9 @@ const blankFrameUrl = 'about:blank';
       function setImportPending(pending: boolean) {
         importForm.setAttribute('aria-busy', String(pending));
         importSubmitButton.disabled = pending;
-        importSubmitButton.textContent = pending ? (localRevision ? 'Adding…' : 'Loading…') : localRevision || /^https?:/i.test(sourceField.value.trim()) ? 'Add' : 'Preview';
+        const scope = importForm.querySelector<HTMLSelectElement>('[name=trust]')!.value;
+        for (const input of importForm.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select')) input.disabled = pending;
+        importSubmitButton.textContent = pending ? (localRevision ? 'Adding…' : 'Loading…') : localRevision && scope ? (scope === 'exact' ? 'Attach repository' : 'Trust folder') : localRevision || /^https?:/i.test(sourceField.value.trim()) ? 'Add' : 'Preview';
       }
     }
 
@@ -2310,6 +2351,7 @@ const blankFrameUrl = 'about:blank';
   }
 
   .import-dialog textarea,
+  .import-dialog select,
   .import-dialog input {
     min-height: 2.75rem;
     width: 100%;
@@ -2321,6 +2363,12 @@ const blankFrameUrl = 'about:blank';
     font: inherit;
   }
 
+  .import-dialog select {
+    display: block;
+    margin-top: 0.4rem;
+  }
+
+  .import-dialog select:focus-visible,
   .import-dialog textarea:focus-visible,
   .import-dialog input:focus-visible {
     border-color: var(--sl-color-accent);

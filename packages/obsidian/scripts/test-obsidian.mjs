@@ -14,6 +14,7 @@ import { testNativeRegressions } from './test-native-regressions.mjs';
 import { testNativeModes } from './test-native-modes.mjs';
 import { testReportRegressions } from './test-report-regressions.mjs';
 import { testReportReferences } from './test-report-references.mjs';
+import { testRepositories } from './test-repositories.mjs';
 import { testDirectories } from './test-directories.mjs';
 import { testSharedReadState } from './test-shared-read-state.mjs';
 import { testDocumentPins, testFolderPins, testProjectPins } from './test-pins.mjs';
@@ -742,6 +743,7 @@ try {
   console.log('Script-free HTML mode passed.');
 
   await testDirectories({ page, poll, workspace, shelfPath });
+  await testRepositories({ page, poll, workspace, shelfPath });
   await testSharedReadState({ page, poll, shelfPath, openSecondVault: async () => {
     const dispatch = spawn(executable, [...isolation, 'obsidian://open?vault=d0c5he1f00000002'], { env, stdio: 'ignore' });
     dispatchProcesses.push(dispatch);

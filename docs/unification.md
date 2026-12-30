@@ -38,6 +38,8 @@ the original repository root.
 
 Both apps support [explicit folder registrations](folders.md) in version 2 shelves, with recursive discovery and automatic updates. Existing version 1 file registrations remain supported. Update both apps before adding folders to a shared shelf.
 
+For [repository catalogs](repository-catalogs.md), update both apps before migration. One local approval covers both apps when they use the same shelf. Repository paths resolve from each `docshelf.json`.
+
 Keep `shelf.local.json` at the web checkout root. Point Obsidian's **Shelf file**
 at its absolute path, and align **Workspace root** with `DOCSHELF_WORKSPACE` if
 customized. Source paths in this shared file are relative to its directory.
@@ -121,8 +123,4 @@ separate: `npm run package:obsidian` produces
 `packages/obsidian/dist/docshelf/`. Moving source into one repository does not
 publish either app or change their version numbers.
 
-Next, agree on shared catalog identity and schema before extracting more code.
-Then make registration and link lookup host-independent, decide how remote
-registrations should work in the web app, and design an optional `docshelf://`
-dispatcher. Filesystem writes, recovery, HTTP serving, and UI rendering stay with
-their respective hosts until there is a concrete reason to share them.
+`@docshelf/core` validates portable repository entries. `packages/local/` loads attached repositories and approved direct children, combines indexes, tracks their revisions and performs locked single-index mutations. Both hosts use the same ownership and collision checks. Recovery, HTTP serving and UI rendering remain in their respective apps.

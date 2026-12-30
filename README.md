@@ -11,6 +11,7 @@ https://github.com/user-attachments/assets/c36997fb-03c5-4080-876f-6658b897e660
 ## Key features
 
 - **A shelf across projects.** Add files or folders where they live, and view their Markdown and HTML in Obsidian or in the browser. Folders are discovered recursively and update automatically.
+- **Repository catalogs.** [Attach one repository](docs/repository-catalogs.md) on each device or approve a dedicated parent for automatic discovery of new clones. Projects keep their registrations in `docshelf.json`. Both apps refresh after you pull changes. Only trust projects you control. HTML may run scripts.
 - **Pins and sorting.** In Obsidian, pin documents, folders, and projects for quick access. Sort documents within their groups by **Manual**, **Alphabetical**, or **Last modified**.
 - **Read and unread status.** Obsidian vaults using the same shelf in one local profile share read status. Use **Mark all as read** on a folder or project to clear its unread indicators at once. The browser keeps its own read status.
 - **Exact-line links and source references.** Select Markdown source lines and copy a permalink in either app. In Obsidian, select text in a local HTML report to copy a reference to the corresponding source lines.
@@ -72,7 +73,7 @@ For a foreground server on other platforms or without automatic startup, use `np
 
 ### Install the Obsidian plugin
 
-Requires **desktop Obsidian 1.13.7 or later**. Open the [community listing](https://community.obsidian.md/plugins/docshelf) for the installation link and current review scorecard. The full packaged runtime suite for this **desktop beta** passes on macOS with Obsidian 1.14.5; earlier focused shared-read checks cover Obsidian 1.13.7. Windows and Linux are not yet verified.
+Requires **desktop Obsidian 1.13.7 or later**. Open the [community listing](https://community.obsidian.md/plugins/docshelf) for the installation link and current review scorecard. The full packaged runtime suite for this **desktop beta** passes on macOS with Obsidian 1.16.2. Earlier focused shared-read checks cover Obsidian 1.13.7. Windows and Linux are not yet verified.
 
 **[Download DocShelf for Obsidian ZIP][obsidian-download]** · [Release notes][obsidian-release]
 
@@ -86,7 +87,7 @@ npm run package:obsidian
 
 The ZIP is written to `packages/obsidian/dist/release/docshelf-X.Y.Z.zip`, using the plugin version. You can also install the folder at `packages/obsidian/dist/docshelf/` directly. When updating, disable DocShelf and copy the new files into the existing plugin folder, preserving `data.json` and `recovery/`.
 
-Open **DocShelf: Open shelf** from the command palette and use **Add…** to choose a project, then files, folders, or a mixture. Right-clicking a project or document uses that project directly. On macOS, click **Add** in the picker to register the selection immediately. To use an existing shelf, choose it in **DocShelf: Configure shelf**. See [adding files and folders](docs/folders.md) for recursive discovery and the shared shelf format.
+Open **DocShelf: Open shelf** from the command palette and use **Add…** to choose a project, then files, folders, or a mixture. Right-clicking a project or document uses that project directly. On macOS, click **Add** in the picker. For a repository change, confirm the destination index. To use an existing shelf, choose it in **DocShelf: Configure shelf**. See [adding files and folders](docs/folders.md) for recursive discovery and the shared shelf format.
 
 DocShelf reads explicitly registered files outside the vault so documents can remain in their project folders. In Obsidian, local Markdown and explicit HTML wording edits save to the originals; settings and private recovery copies stay in the plugin directory. Interactive HTML runs through an isolated viewer and a token-protected loopback server. Reports and Markdown images may load HTTPS resources; GitHub Markdown uses `raw.githubusercontent.com`, and published Claude Artifacts use `claude.ai` and resources loaded by that page. There is no telemetry or account requirement. See [file access and network disclosure](packages/obsidian/README.md#file-access-and-network-disclosure).
 
@@ -121,5 +122,5 @@ To register documents manually, follow the [web app registration guide](https://
 
 MIT. Themes adapt Tokyo Night for Obsidian; the optional HTML theme also includes matcha.css. See the [third-party notices](https://github.com/oliver-im/docshelf/blob/main/THIRD_PARTY_NOTICES.md).
 
-[obsidian-download]: https://github.com/oliver-im/docshelf/releases/download/0.13.0/docshelf-0.13.0.zip
-[obsidian-release]: https://github.com/oliver-im/docshelf/releases/tag/0.13.0
+[obsidian-download]: https://github.com/oliver-im/docshelf/releases/download/0.14.0/docshelf-0.14.0.zip
+[obsidian-release]: https://github.com/oliver-im/docshelf/releases/tag/0.14.0

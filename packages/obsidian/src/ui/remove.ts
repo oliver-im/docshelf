@@ -45,6 +45,7 @@ export class RemoveModal extends Modal {
       detail.setText(kind === 'document'
         ? prepared.foldersExcluded ? 'This document will also be excluded from its watched folders so it stays off the shelf.' : 'You can add it again later.'
         : groupRemovalDetail(kind, prepared.documents, prepared.folders, prepared.foldersExcluded));
+      if (prepared.destination) detail.appendText(` This updates ${prepared.destination}.`);
       let trash: HTMLInputElement | undefined;
       if ('trashPath' in prepared && prepared.trashPath) {
         const label = this.contentEl.createEl('label', { cls: 'docshelf-trash-option' });

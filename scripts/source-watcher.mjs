@@ -1,4 +1,5 @@
 import { watchScope } from '../packages/local/watch-scope.mjs';
+import { watchRepositories } from '../packages/local/repositories.mjs';
 import chokidar from 'chokidar';
 
 /** Watch only registered paths, their targets, and symlinks along those paths.
@@ -19,8 +20,15 @@ export class SourceWatcher {
   }
 
   signature = '';
-  /** @param {string[]} sources @param {Array<any>} [directories] @param {{ ignore?: string[] }} [options] */
+  repositorySignature = '';
+  stopRepositories = () => {};
+  /** @param {string[]} sources @param {Array<any>} [directories] @param {{ ignore?: string[], repositories?: import('./artifacts.mjs').Shelf['repositories'] }} [options] */
   async update(sources, directories = [], options = {}) {
+    if (!this.closed && this.repositorySignature !== (options.repositories?.signature || '')) {
+      this.stopRepositories();
+      this.repositorySignature = options.repositories?.signature || '';
+      this.stopRepositories = watchRepositories(options.repositories, () => this.onChange('repository indexes changed'));
+    }
     const scope = await watchScope(sources, directories, options);
     if (this.closed || this.watcher && this.signature === scope.signature) return;
     await this.watcher?.close();
@@ -51,6 +59,7 @@ export class SourceWatcher {
 
   async close() {
     this.closed = true;
+    this.stopRepositories();
     await this.watcher?.close();
   }
 }

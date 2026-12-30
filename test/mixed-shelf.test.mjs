@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
-import { docShelfRoot } from '../scripts/artifacts.mjs';
+import { isolatedArtifacts } from './helpers/isolated-artifacts.mjs';
 import { artifactRevisionFile, contentRevision } from '../scripts/artifact-html.mjs';
 import { temporaryDirectory } from './helpers/temporary-directory.mjs';
 
@@ -120,18 +120,6 @@ test('sync follows the loaded workspace setting and refuses a stale registered s
   const refreshed = await implementation.loadShelfFrom(shelfPath, { workspaceRoot: workspace });
   assert.equal(await implementation.artifactSourcesMatch(refreshed, await implementation.syncArtifacts(refreshed)), true);
 });
-
-async function isolatedArtifacts(t) {
-  // Copy the implementation into an isolated checkout so sync cannot touch the
-  // developer's registrations, generated output, or running watcher.
-  const fixture = await temporaryDirectory(t, path.join(docShelfRoot, '.docshelf-runtime'), 'mixed-shelf-');
-  for (const entry of ['packages/local', 'scripts', 'src/lib', '.agents/skills/docshelf/assets', 'package.json']) {
-    await cp(path.join(docShelfRoot, entry), path.join(fixture, entry), { recursive: true });
-  }
-  await symlink(path.join(docShelfRoot, 'node_modules'), path.join(fixture, 'node_modules'), 'dir');
-  const implementation = await import(pathToFileURL(path.join(fixture, 'scripts/artifacts.mjs')).href);
-  return { fixture, implementation };
-}
 
 test('a folder membership change during a build prevents publishing the stale snapshot', async t => {
   const { fixture, implementation } = await isolatedArtifacts(t);
