@@ -378,11 +378,51 @@ try {
   await page.locator('.docshelf-empty-shelf').waitFor();
   assert.deepEqual(await page.evaluate(() => [app.plugins.getPlugin('docshelf').shelfMissing, app.plugins.getPlugin('docshelf').error]), [true, '']);
   await poll(async () => await page.locator('.docshelf-status').textContent() === '', 'The missing shelf status did not settle after watcher startup.');
+  const empty = page.locator('.docshelf-empty-shelf');
+  const advanced = empty.locator('details.docshelf-empty-advanced');
+  const summary = advanced.locator('summary');
+  assert.equal(await empty.getByRole('button', { name: 'Add files or folders' }).isVisible(), true, 'Add must remain the primary direct action.');
+  assert.equal(await advanced.evaluate(el => el.open), false);
+  for (const name of ['Create blank file…', 'Attach repository…', 'Use an existing shelf…']) {
+    assert.equal(await advanced.locator('button').filter({ hasText: name }).isVisible(), false, `Advanced action must start collapsed: ${name}`);
+  }
+  await page.screenshot({ path: '.local/runtime/empty-shelf-collapsed.png' });
+  await summary.focus();
+  await page.keyboard.press('Enter');
+  await poll(() => advanced.evaluate(el => el.open), 'Advanced options did not expand by keyboard.');
+  for (const name of ['Create blank file…', 'Attach repository…', 'Use an existing shelf…']) {
+    assert.equal(await advanced.getByRole('button', { name, exact: true }).isVisible(), true);
+  }
   assert.match(await page.locator('.docshelf-empty-note').textContent(), /new-shelf\.json$/);
+  await page.screenshot({ path: '.local/runtime/empty-shelf-expanded.png' });
+  // Exercise the new repository button in the real plugin; stub only the system chooser.
+  await page.evaluate(() => {
+    const dialog = require('@electron/remote').dialog;
+    window.docshelfEmptyChooser = { original: dialog.showOpenDialog, calls: [] };
+    dialog.showOpenDialog = async options => {
+      window.docshelfEmptyChooser.calls.push(options);
+      return { canceled: true, filePaths: [] };
+    };
+  });
+  await advanced.getByRole('button', { name: 'Attach repository…', exact: true }).click();
+  await poll(() => page.evaluate(() => window.docshelfEmptyChooser.calls.length === 1 && !app.plugins.getPlugin('docshelf').pickingSources), 'Attach did not open and cancel its native directory chooser.');
+  assert.deepEqual(await page.evaluate(() => window.docshelfEmptyChooser.calls[0].properties), ['openDirectory']);
+  assert.match(await page.evaluate(() => window.docshelfEmptyChooser.calls[0].title), /repository containing docshelf\.json/);
+  assert.equal(await page.evaluate(() => app.plugins.getPlugin('docshelf').shelfMissing), true, 'Cancel must not create a shelf.');
+  await page.evaluate(() => { require('@electron/remote').dialog.showOpenDialog = window.docshelfEmptyChooser.original; delete window.docshelfEmptyChooser; });
+  await advanced.getByRole('button', { name: 'Create blank file…', exact: true }).click();
+  await page.waitForSelector('.docshelf-project-picker');
+  await page.getByRole('textbox', { name: 'Project', exact: true }).press('Escape');
+  await page.getByRole('searchbox', { name: 'Search DocShelf' }).fill('unmatched');
+  await poll(() => advanced.evaluate(el => el.open), 'Advanced options must stay expanded across a shelf rerender.');
+  await page.getByRole('searchbox', { name: 'Search DocShelf' }).fill('');
+  await summary.click();
+  assert.equal(await advanced.evaluate(el => el.open), false);
+  assert.equal(await advanced.locator('button').filter({ hasText: 'Attach repository…' }).isVisible(), false);
   await page.evaluate(settings => app.plugins.getPlugin('docshelf').configure(settings), shelfSettings);
   await poll(async () => (await documentRoutes()).length === 1, 'The shelf did not reload after leaving the missing shelf.');
   assert.equal(await page.locator('.docshelf-empty-shelf').count(), 0);
-  console.log('A missing shelf file shows the empty shelf without an error.');
+  console.log('A missing shelf shows the simple Add action, keyboard disclosure, retained Advanced state, and safe cancellation of creation and attachment.');
 
   await testSearchCoverage({ page, poll, workspace, shelfPath });
   await testDocumentHistory({ page, poll, workspace, shelfPath });
