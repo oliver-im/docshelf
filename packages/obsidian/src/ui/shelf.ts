@@ -44,6 +44,7 @@ const displayPath = (file: string): string => file.startsWith(homedir() + path.s
 export class ShelfView extends ItemView {
   private query = '';
   private pinsCollapsed = false;
+  private emptyAdvancedOpen = false;
   private collapsedProjects = new Set<string>();
   private collapsedFolders = new Set<string>();
   private projectOrder: string[] = [];
@@ -184,6 +185,8 @@ export class ShelfView extends ItemView {
     const key = JSON.stringify([this.query, this.documentSort, this.projectOrder, [...this.documentOrder], [...this.folderOrder], hits, artifacts.length, missing, [...folders], this.plugin.catalog?.directories, this.plugin.shelfMissing && this.plugin.shelfPath(), unread, this.plugin.pinnedSources, this.plugin.pinnedFolders, this.plugin.pinnedProjects, modified?.key]);
     if (key === this.renderedResults) return;
     this.renderedResults = key;
+    const advanced = this.results.querySelector<HTMLDetailsElement>('.docshelf-empty-advanced');
+    if (advanced) this.emptyAdvancedOpen = advanced.open;
     this.results.empty();
     if (!artifacts.length && !missing.length && !this.plugin.catalog?.directories?.length) { this.renderEmptyShelf(); return; }
     if (searching && !hits.length) { this.results.createEl('p', { text: 'Try a title, project, or phrase from the content.', cls: 'docshelf-empty' }); return; }
@@ -333,9 +336,14 @@ export class ShelfView extends ItemView {
     setIcon(add.createSpan({ cls: 'docshelf-button-icon', attr: { 'aria-hidden': 'true' } }), 'plus');
     add.createSpan({ text: 'Add files or folders' });
     add.onclick = () => this.plugin.showAdd();
-    empty.createEl('button', { text: 'Create blank file…', cls: 'docshelf-empty-link', attr: { type: 'button' } }).onclick = () => this.plugin.showCreate();
-    empty.createEl('button', { text: 'Use an existing shelf…', cls: 'docshelf-empty-link', attr: { type: 'button' } }).onclick = () => this.plugin.showSettings();
-    if (this.plugin.shelfMissing) empty.createEl('p', { text: `Adding creates ${displayPath(this.plugin.shelfPath())}`, cls: 'docshelf-empty-note' });
+    const advanced = empty.createEl('details', { cls: 'docshelf-empty-advanced' });
+    advanced.open = this.emptyAdvancedOpen;
+    advanced.createEl('summary', { text: 'Advanced options' });
+    const actions = advanced.createDiv({ cls: 'docshelf-empty-advanced-actions' });
+    actions.createEl('button', { text: 'Create blank file…', cls: 'docshelf-empty-link', attr: { type: 'button' } }).onclick = () => this.plugin.showCreate();
+    actions.createEl('button', { text: 'Attach repository…', cls: 'docshelf-empty-link', attr: { type: 'button' } }).onclick = () => { void this.plugin.attachRepository(); };
+    actions.createEl('button', { text: 'Use an existing shelf…', cls: 'docshelf-empty-link', attr: { type: 'button' } }).onclick = () => this.plugin.showSettings();
+    if (this.plugin.shelfMissing) actions.createEl('p', { text: `Adding creates ${displayPath(this.plugin.shelfPath())}`, cls: 'docshelf-empty-note' });
   }
 
   private renderTree(parent: HTMLElement, project: string, nodes: DocumentTreeNode<Artifact>[], folders: Map<string, FolderSegment[]>, parentKey = ROOT_FOLDER): void {

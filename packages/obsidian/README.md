@@ -21,7 +21,7 @@ npm run package:obsidian
 
 The ZIP is written to `packages/obsidian/dist/release/docshelf-X.Y.Z.zip`, using the plugin version. You can also copy `packages/obsidian/dist/docshelf/` directly into `<vault>/.obsidian/plugins/`.
 
-Open **DocShelf: Open shelf** from the command palette, then use **+** or **DocShelf: Add…** to add files and folders. On macOS, select your files or folders in Finder first, click **Choose**, then accept the suggested project, choose an existing project, or type a new name. Adding from an existing project skips project selection. On other desktop platforms, choose a project and enter file or folder paths. DocShelf creates the local shelf file if needed. You can also use the [registration skill](../../.agents/skills/docshelf/SKILL.md) or [edit the shelf JSON](#register-documents). To use an existing shelf, open **DocShelf: Configure shelf** and enter its absolute path or a path relative to the vault. For a source-checkout example, use the absolute path to `packages/obsidian/examples/shelf.json`.
+Open **DocShelf: Open shelf** from the command palette, then use **+** or **DocShelf: Add…** to add files and folders. On macOS, select your files or folders in Finder first, click **Choose**, then accept the suggested project, choose an existing project, or type a new name. Adding from an existing project skips project selection. On other desktop platforms, choose a project and enter file or folder paths. DocShelf creates the local shelf file if needed. On an empty shelf, expand **Advanced options** to create a blank file, attach one repository, or configure an existing shelf. You can also use the [registration skill](../../.agents/skills/docshelf/SKILL.md) or [edit the shelf JSON](#register-documents). To use an existing shelf, open **DocShelf: Configure shelf** and enter its absolute path or a path relative to the vault. For a source-checkout example, use the absolute path to `packages/obsidian/examples/shelf.json`.
 
 Under **Display**, **Readable line length** limits the text column's width.
 It applies immediately and shares Obsidian's vault-wide preference, so it also
@@ -318,5 +318,5 @@ MIT. URL and line-range helpers are shared with the web app through `@docshelf/c
 See the repository [security policy](../../SECURITY.md) and
 [plugin architecture](docs/architecture.md) for the file-access boundaries.
 
-[obsidian-download]: https://github.com/oliver-im/docshelf/releases/download/0.14.1/docshelf-0.14.1.zip
-[obsidian-release]: https://github.com/oliver-im/docshelf/releases/tag/0.14.1
+[obsidian-download]: https://github.com/oliver-im/docshelf/releases/download/0.14.2/docshelf-0.14.2.zip
+[obsidian-release]: https://github.com/oliver-im/docshelf/releases/tag/0.14.2

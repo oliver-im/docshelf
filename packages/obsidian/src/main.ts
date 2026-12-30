@@ -107,7 +107,7 @@ export default class DocShelfPlugin extends Plugin {
     this.addCommand({ id: 'open-shelf', name: 'Open shelf', callback: () => { void this.openShelf(); } });
     this.addCommand({ id: 'search', name: 'Search documents', callback: () => new SearchModal(this).open() });
     this.addCommand({ id: 'add', name: 'Add…', callback: () => this.showAdd() });
-    this.addCommand({ id: 'attach-repository', name: 'Attach one repository…', callback: () => { void this.trustRepositories(true); } });
+    this.addCommand({ id: 'attach-repository', name: 'Attach one repository…', callback: () => { void this.attachRepository(); } });
     this.addCommand({ id: 'trust-repositories', name: 'Trust repository root…', callback: () => { void this.trustRepositories(); } });
     this.addCommand({ id: 'create-blank', name: 'Create blank file…', callback: () => this.showCreate() });
     this.addCommand({ id: 'reload', name: 'Reload shelf and documents', callback: () => { void this.refresh(); } });
@@ -604,6 +604,8 @@ export default class DocShelfPlugin extends Plugin {
   revealRecovery(): void {
     shell.showItemInFolder(this.recovery.directory);
   }
+
+  attachRepository(): Promise<void> { return this.trustRepositories(true); }
 
   private async trustRepositories(exact = false): Promise<void> {
     if (this.disposed || this.pickingSources) return;
