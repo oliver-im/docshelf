@@ -607,28 +607,60 @@ export default class DocShelfPlugin extends Plugin {
 
   attachRepository(): Promise<void> { return this.trustRepositories(true); }
 
+  /** One review flow for the explicit attach command and a selected index. */
+  private async reviewRepository(root: string, exact: boolean, settings: Settings, shelfPath: string): Promise<void> {
+    const checkSettings = () => {
+      if (this.disposed || settings !== this.settings || shelfPath !== this.shelfPath()) throw new Error('The shelf settings changed. Try again.');
+    };
+    checkSettings();
+    const alreadyTracked = () => ((this.catalog?.repositories?.files || []) as { file: string }[]).some(item => item.file === path.join(root, 'docshelf.json'));
+    if (exact && alreadyTracked()) {
+      await this.refresh();
+      checkSettings();
+      if (alreadyTracked()) { new Notice(this.error || 'Repository already on the shelf.'); return; }
+    }
+    const base = path.dirname(shelfPath);
+    const roots = await Promise.all([realpath(base), realpath(workspaceDirectory(base, settings.workspaceRoot))]);
+    const options = { shelfPath, roots, root, exact };
+    const preview = await prepareTrust(options);
+    checkSettings();
+    if (!await confirmRepository(preview.root, exact ? 'Attach repository' : 'Trust folder', exact
+      ? 'Load only this repository’s docshelf.json and future updates? HTML may run scripts. Add and Remove can change this index.'
+      : 'DocShelf will load docshelf.json from all current and future direct child folders. HTML may run scripts. Add and Remove can change those indexes. Only trust a workspace you control.')) return;
+    await trustRepositoryRoot(options, preview.revision, async () => { checkSettings(); });
+    await this.refresh();
+    if (!this.disposed) new Notice(this.error || (exact ? 'Repository attached to the local shelf.' : 'Trusted repository root saved to the local shelf.'));
+  }
+
   private async trustRepositories(exact = false): Promise<void> {
-    if (this.disposed || this.pickingSources) return;
+    if (this.disposed || this.pickingSources || this.projectPicker) return;
     const settings = this.settings;
     this.pickingSources = true;
     try {
       const shelfPath = this.shelfPath();
-      const base = path.dirname(shelfPath);
-      const root = await pickRepositoryRoot(workspaceDirectory(base, settings.workspaceRoot), exact);
+      const root = await pickRepositoryRoot(workspaceDirectory(path.dirname(shelfPath), settings.workspaceRoot), exact);
       if (!root || this.disposed) return;
-      const roots = await Promise.all([realpath(base), realpath(workspaceDirectory(base, settings.workspaceRoot))]);
-      const options = { shelfPath, roots, root, exact };
-      const preview = await prepareTrust(options);
-      if (!await confirmRepository(preview.root, exact ? 'Attach repository' : 'Trust folder', exact
-        ? 'Load only this repository’s docshelf.json and future updates? HTML may run scripts. Add and Remove can change this index.'
-        : 'DocShelf will load docshelf.json from all current and future direct child folders. HTML may run scripts. Add and Remove can change those indexes. Only trust a workspace you control.')) return;
-      await trustRepositoryRoot(options, preview.revision, async () => {
-        if (this.disposed || settings !== this.settings) throw new Error('The shelf settings changed. Try again.');
-      });
-      await this.refresh();
-      new Notice(this.error || (exact ? 'Repository attached to the local shelf.' : 'Trusted repository root saved to the local shelf.'));
-    } catch (error) { new Notice(message(error)); }
+      await this.reviewRepository(root, exact, settings, shelfPath);
+    } catch (error) { if (!this.disposed) new Notice(message(error)); }
     finally { this.pickingSources = false; }
+  }
+
+  /** A selected index is not a document. Never grant trust to a mixed batch. */
+  private async attachSelectedIndex(sources: string[], settings: Settings, shelfPath: string): Promise<boolean> {
+    if (!sources.some(source => path.basename(source) === 'docshelf.json')) return false;
+    if (sources.length !== 1) throw new Error('Choose one docshelf.json on its own to attach a repository.');
+    const index = path.resolve(path.dirname(shelfPath), sources[0]);
+    await this.reviewRepository(path.dirname(index), true, settings, shelfPath);
+    return true;
+  }
+
+  /** Path-form alternative to the native chooser. Programmatic addSources remains document-only. */
+  async addPathsFromUI(sources: string[], project: string): Promise<void> {
+    if (this.disposed || this.pickingSources) return;
+    this.pickingSources = true;
+    try {
+      if (!await this.attachSelectedIndex(sources, this.settings, this.shelfPath())) await this.addSources(sources, project);
+    } finally { this.pickingSources = false; }
   }
 
   async showCreate(project = ''): Promise<void> {
@@ -680,8 +712,9 @@ export default class DocShelfPlugin extends Plugin {
       this.projectPicker.open();
       return;
     }
+    const settings = this.settings;
     const shelfPath = this.shelfPath();
-    const workspaceRoot = this.settings.workspaceRoot;
+    const workspaceRoot = settings.workspaceRoot;
     this.pickingSources = true;
     const add = async (sources: string[], name: string) => {
       this.pickingSources = true;
@@ -696,6 +729,7 @@ export default class DocShelfPlugin extends Plugin {
     try {
       const sources = await pickSources(shelfPath, project);
       if (this.disposed || !sources.length) return;
+      if (await this.attachSelectedIndex(sources, settings, shelfPath)) return;
       if (project) { await add(sources, project); return; }
       const suggested = await suggestProject(sources, this.catalog);
       if (this.disposed) return;

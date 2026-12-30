@@ -68,13 +68,6 @@ button.docshelf-search-result { margin-bottom: 4px; padding: 8px 6px; }
 .docshelf-empty-shelf button.mod-cta { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 8px; }
 .docshelf-button-icon { display: flex; }
 .docshelf-button-icon svg { width: 16px; height: 16px; }
-.docshelf-empty-advanced { width: 100%; max-width: 240px; }
-.docshelf-empty-advanced summary { width: fit-content; margin: 0 auto; padding: 4px 8px; cursor: pointer; color: var(--text-muted); font-size: var(--font-ui-small); border-radius: var(--radius-s); }
-.docshelf-empty-advanced summary:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
-.docshelf-empty-advanced-actions { display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 4px; }
-button.docshelf-empty-link { height: auto; padding: 4px 8px; color: var(--text-muted); font-size: var(--font-ui-small); background: transparent; border: 0; box-shadow: none; }
-button.docshelf-empty-link:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
-.docshelf-empty-shelf p.docshelf-empty-note { margin-top: 4px; color: var(--text-faint); font-size: var(--font-ui-smaller); overflow-wrap: anywhere; }
 /* Reports and source rows fill the pane like the native Markdown view; only
    messages keep the host's usual view padding. */
 .view-content.docshelf-document { padding: 0; display: flex; flex-direction: column; height: 100%; overflow: hidden; }

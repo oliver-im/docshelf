@@ -168,14 +168,51 @@ async function testAttachment({ page, poll, workspace, shelfPath, original }) {
   const identities = () => page.evaluate(() => app.plugins.getPlugin('docshelf').catalog.artifacts.map(a => [a.route, a.sourcePath, a.title, a.project]));
   await poll(async () => (await identities()).length === 16, 'Legacy shelf did not load.');
   const before = await identities();
+  // Selecting an index through ordinary Add must never go through project selection or write before consent.
+  const unchanged = await readFile(shelfPath, 'utf8');
+  const indexBytes = await readFile(index, 'utf8');
+  const approvalsBefore = await page.evaluate(() => window.repositoryApprovals.length);
+  await page.evaluate(async paths => {
+    const dialog = require('@electron/remote').dialog;
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: paths });
+    await app.plugins.getPlugin('docshelf').showAdd();
+  }, [index, path.join(repo, artifacts[0].source)]);
+  assert.equal(await page.evaluate(() => window.repositoryApprovals.length), approvalsBefore, 'A mixed selection must not request or grant trust.');
+  assert.match(await page.locator('.notice').allTextContents().then(texts => texts.join('\n')), /Choose one docshelf.json on its own/);
+  assert.equal(await page.locator('.docshelf-project-picker').count(), 0);
+  assert.equal(await readFile(shelfPath, 'utf8'), unchanged);
+  await page.evaluate(async index => {
+    const dialog = require('@electron/remote').dialog;
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [index] });
+    dialog.showMessageBox = async options => { window.repositoryApprovals.push(options); return { response: 0 }; };
+    await app.plugins.getPlugin('docshelf').showAdd();
+  }, index);
+  assert.equal(await page.evaluate(() => window.repositoryApprovals.at(-1).detail), repo);
+  assert.match(await page.evaluate(() => window.repositoryApprovals.at(-1).message), /HTML may run scripts/);
+  assert.equal(await page.locator('.docshelf-project-picker').count(), 0);
+  assert.equal(await readFile(shelfPath, 'utf8'), unchanged, 'Declining attachment must not alter the local shelf.');
+  assert.equal(await readFile(index, 'utf8'), indexBytes, 'Declining attachment must not alter the index.');
+  // The explicit folder command remains usable; confirm that it too can be cancelled.
   await page.evaluate(async repo => {
+    require('@electron/remote').dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [repo] });
+    app.commands.executeCommandById('docshelf:attach-repository');
+  }, repo);
+  await poll(() => page.evaluate(() => !app.plugins.getPlugin('docshelf').pickingSources && window.repositoryApprovals.at(-1).detail.endsWith('/chosen')), 'Explicit Attach command did not finish.');
+  assert.equal(await page.evaluate(() => window.repositoryApprovals.length), approvalsBefore + 2);
+  assert.equal(await readFile(shelfPath, 'utf8'), unchanged);
+  await page.evaluate(async index => {
     const p = app.plugins.getPlugin('docshelf');
     const selected = p.catalog.artifacts[2];
     await p.pinDocument(selected, true);
     await p.markArtifactsRead([selected]);
-    require('@electron/remote').dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [repo] });
-    app.commands.executeCommandById('docshelf:attach-repository');
-  }, repo);
+    const dialog = require('@electron/remote').dialog;
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [index] });
+    dialog.showMessageBox = async options => { window.repositoryApprovals.push(options); return { response: 1 }; };
+    await p.showAdd();
+  }, index);
+  assert.equal(await page.locator('.docshelf-project-picker').count(), 0, 'A selected index must never open project selection.');
+  assert.equal(await page.evaluate(() => window.repositoryApprovals.at(-1).detail), repo);
+  assert.equal(await readFile(index, 'utf8'), indexBytes, 'Attachment must not rewrite the index.');
   await poll(() => page.evaluate(() => app.plugins.getPlugin('docshelf').error.includes('duplicate source')), 'No migration overlap warning.');
   const approved = JSON.parse(await readFile(shelfPath, 'utf8'));
   assert.deepEqual(approved.trustedRepositories.map(item => item.path), [repo]);
@@ -187,6 +224,15 @@ async function testAttachment({ page, poll, workspace, shelfPath, original }) {
     return !p.loading && !p.error && p.catalog.artifacts.filter(a => a.manifestPath).length === 14;
   }), 'Exact attachment failed or included an unrelated sibling.');
   assert.deepEqual(await identities(), before);
+  const attachedBytes = await readFile(shelfPath, 'utf8');
+  const attachedApprovals = await page.evaluate(() => window.repositoryApprovals.length);
+  await page.evaluate(async index => {
+    require('@electron/remote').dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [index] });
+    await app.plugins.getPlugin('docshelf').showAdd();
+  }, index);
+  assert.equal(await page.evaluate(() => window.repositoryApprovals.length), attachedApprovals, 'An already tracked index should not request another trust grant.');
+  assert.equal(await readFile(shelfPath, 'utf8'), attachedBytes);
+  assert.match(await page.locator('.notice').allTextContents().then(texts => texts.join('\n')), /Repository already on the shelf/);
   const state = () => page.evaluate(() => {
     const p = app.plugins.getPlugin('docshelf');
     return [p.isPinned(p.catalog.artifacts[2]), p.isUnread(p.catalog.artifacts[2])];
@@ -215,5 +261,5 @@ async function testAttachment({ page, poll, workspace, shelfPath, original }) {
   assert.equal(protectedDraft, true, 'A same-byte replacement must stop autosave and preserve the draft.');
   assert.equal(await readFile(source, 'utf8'), '# Agent edit');
   await page.evaluate(source => app.plugins.getPlugin('docshelf').nativeViews().find(view => view.artifact?.sourcePath === source).leaf.detach(), source);
-  console.log('Native viewer and search updates, duplicate worktree, exact attachment, 14 stable routes, local pins, read state and agent update passed.');
+  console.log('Native viewer and search updates, duplicate worktree, direct index attachment, mixed/cancel safety, 14 stable routes, local pins, read state and agent update passed.');
 }

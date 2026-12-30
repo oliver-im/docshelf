@@ -1,6 +1,6 @@
 import { chromium } from 'playwright-core';
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, copyFile, cp, writeFile, readFile, readdir, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, copyFile, cp, writeFile, readFile, readdir, rm, symlink, realpath } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import path from 'node:path';
@@ -374,28 +374,19 @@ try {
 
   // A shelf file that does not exist yet is the empty starting state, not an error.
   const shelfSettings = await page.evaluate(() => ({ ...app.plugins.getPlugin('docshelf').settings }));
-  await page.evaluate(settings => app.plugins.getPlugin('docshelf').configure({ ...settings, shelfPath: 'new-shelf.json' }), shelfSettings);
+  const freshShelf = path.join(vault, 'new-shelf', 'shelf.local.json');
+  await mkdir(path.dirname(freshShelf));
+  await page.evaluate(({ settings, freshShelf }) => app.plugins.getPlugin('docshelf').configure({ ...settings, shelfPath: freshShelf }), { settings: shelfSettings, freshShelf });
   await page.locator('.docshelf-empty-shelf').waitFor();
   assert.deepEqual(await page.evaluate(() => [app.plugins.getPlugin('docshelf').shelfMissing, app.plugins.getPlugin('docshelf').error]), [true, '']);
   await poll(async () => await page.locator('.docshelf-status').textContent() === '', 'The missing shelf status did not settle after watcher startup.');
   const empty = page.locator('.docshelf-empty-shelf');
-  const advanced = empty.locator('details.docshelf-empty-advanced');
-  const summary = advanced.locator('summary');
-  assert.equal(await empty.getByRole('button', { name: 'Add files or folders' }).isVisible(), true, 'Add must remain the primary direct action.');
-  assert.equal(await advanced.evaluate(el => el.open), false);
-  for (const name of ['Create blank file…', 'Attach repository…', 'Use an existing shelf…']) {
-    assert.equal(await advanced.locator('button').filter({ hasText: name }).isVisible(), false, `Advanced action must start collapsed: ${name}`);
-  }
-  await page.screenshot({ path: '.local/runtime/empty-shelf-collapsed.png' });
-  await summary.focus();
-  await page.keyboard.press('Enter');
-  await poll(() => advanced.evaluate(el => el.open), 'Advanced options did not expand by keyboard.');
-  for (const name of ['Create blank file…', 'Attach repository…', 'Use an existing shelf…']) {
-    assert.equal(await advanced.getByRole('button', { name, exact: true }).isVisible(), true);
-  }
-  assert.match(await page.locator('.docshelf-empty-note').textContent(), /new-shelf\.json$/);
-  await page.screenshot({ path: '.local/runtime/empty-shelf-expanded.png' });
-  // Exercise the new repository button in the real plugin; stub only the system chooser.
+  const add = empty.getByRole('button', { name: 'Add', exact: true });
+  assert.equal(await add.isVisible(), true);
+  assert.equal(await empty.getByRole('button').count(), 1, 'A fresh shelf has exactly one action.');
+  assert.equal(await empty.locator('details').count(), 0, 'Advanced options are unnecessary when Add accepts an index.');
+  await page.screenshot({ path: '.local/runtime/empty-shelf.png' });
+  // The empty-state button should open the OS picker immediately, not a project form.
   await page.evaluate(() => {
     const dialog = require('@electron/remote').dialog;
     window.docshelfEmptyChooser = { original: dialog.showOpenDialog, calls: [] };
@@ -404,25 +395,39 @@ try {
       return { canceled: true, filePaths: [] };
     };
   });
-  await advanced.getByRole('button', { name: 'Attach repository…', exact: true }).click();
-  await poll(() => page.evaluate(() => window.docshelfEmptyChooser.calls.length === 1 && !app.plugins.getPlugin('docshelf').pickingSources), 'Attach did not open and cancel its native directory chooser.');
-  assert.deepEqual(await page.evaluate(() => window.docshelfEmptyChooser.calls[0].properties), ['openDirectory']);
-  assert.match(await page.evaluate(() => window.docshelfEmptyChooser.calls[0].title), /repository containing docshelf\.json/);
+  await add.click();
+  await poll(() => page.evaluate(() => window.docshelfEmptyChooser.calls.length === 1 && !app.plugins.getPlugin('docshelf').pickingSources), 'The empty shelf Add button did not open the native chooser.');
+  assert.deepEqual(await page.evaluate(() => window.docshelfEmptyChooser.calls[0].properties), ['openFile', 'openDirectory', 'multiSelections', 'showHiddenFiles']);
+  assert.equal(await page.locator('.docshelf-project-picker').count(), 0);
   assert.equal(await page.evaluate(() => app.plugins.getPlugin('docshelf').shelfMissing), true, 'Cancel must not create a shelf.');
-  await page.evaluate(() => { require('@electron/remote').dialog.showOpenDialog = window.docshelfEmptyChooser.original; delete window.docshelfEmptyChooser; });
-  await advanced.getByRole('button', { name: 'Create blank file…', exact: true }).click();
-  await page.waitForSelector('.docshelf-project-picker');
-  await page.getByRole('textbox', { name: 'Project', exact: true }).press('Escape');
-  await page.getByRole('searchbox', { name: 'Search DocShelf' }).fill('unmatched');
-  await poll(() => advanced.evaluate(el => el.open), 'Advanced options must stay expanded across a shelf rerender.');
-  await page.getByRole('searchbox', { name: 'Search DocShelf' }).fill('');
-  await summary.click();
-  assert.equal(await advanced.evaluate(el => el.open), false);
-  assert.equal(await advanced.locator('button').filter({ hasText: 'Attach repository…' }).isVisible(), false);
+  // Starting from the actual empty card, select a portable index and approve it.
+  const freshRepo = path.join(await realpath(workspace), 'fresh-index-fixture');
+  await mkdir(freshRepo);
+  const freshIndex = path.join(freshRepo, 'docshelf.json');
+  const freshManifest = JSON.stringify({ version: 2, artifacts: [{ project: 'Fresh', source: 'intro.md', route: 'fresh/intro.html', title: 'Intro' }] });
+  await writeFile(freshIndex, freshManifest);
+  await writeFile(path.join(freshRepo, 'intro.md'), '# First document');
+  await page.evaluate(index => {
+    const dialog = require('@electron/remote').dialog;
+    window.docshelfEmptyChooser.originalMessage = dialog.showMessageBox;
+    window.docshelfEmptyChooser.approvals = [];
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [index] });
+    dialog.showMessageBox = async options => { window.docshelfEmptyChooser.approvals.push(options); return { response: 1 }; };
+  }, freshIndex);
+  await add.click();
+  await poll(() => page.evaluate(() => !app.plugins.getPlugin('docshelf').pickingSources && app.plugins.getPlugin('docshelf').catalog.artifacts.some(a => a.route === 'fresh/intro.html')), 'A selected index did not create and populate the fresh local shelf.');
+  assert.equal(await page.locator('.docshelf-project-picker').count(), 0);
+  assert.equal(await page.evaluate(() => window.docshelfEmptyChooser.approvals.length), 1);
+  assert.equal(await page.evaluate(() => window.docshelfEmptyChooser.approvals[0].detail), freshRepo);
+  assert.deepEqual(JSON.parse(await readFile(freshShelf, 'utf8')).trustedRepositories.map(item => item.path), [freshRepo]);
+  assert.equal(await readFile(freshIndex, 'utf8'), freshManifest);
+  assert.equal(await page.locator('.docshelf-empty-shelf').count(), 0);
+  await page.evaluate(() => { const dialog = require('@electron/remote').dialog; dialog.showOpenDialog = window.docshelfEmptyChooser.original; dialog.showMessageBox = window.docshelfEmptyChooser.originalMessage; delete window.docshelfEmptyChooser; });
+  assert.equal(await page.getByLabel('Create blank file…', { exact: true }).first().isVisible(), true, 'The toolbar still supports blank creation.');
   await page.evaluate(settings => app.plugins.getPlugin('docshelf').configure(settings), shelfSettings);
   await poll(async () => (await documentRoutes()).length === 1, 'The shelf did not reload after leaving the missing shelf.');
   assert.equal(await page.locator('.docshelf-empty-shelf').count(), 0);
-  console.log('A missing shelf shows the simple Add action, keyboard disclosure, retained Advanced state, and safe cancellation of creation and attachment.');
+  console.log('A missing shelf shows one Add action, cancels cleanly, and attaches a selected index after explicit review.');
 
   await testSearchCoverage({ page, poll, workspace, shelfPath });
   await testDocumentHistory({ page, poll, workspace, shelfPath });
