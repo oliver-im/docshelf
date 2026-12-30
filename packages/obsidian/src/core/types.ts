@@ -8,7 +8,7 @@ export interface ShelfEntry {
   assets?: string[];
 }
 
-export interface Shelf { version: 1 | 2; artifacts: ShelfEntry[]; directories?: import('@docshelf/core/directories').DirectoryEntry[] }
+export interface Shelf { version: 1 | 2; artifacts: ShelfEntry[]; trustedRepositoryRoots?: string[]; trustedRepositories?: { path: string; identity: string }[]; directories?: import('@docshelf/core/directories').DirectoryEntry[] }
 
 export interface Artifact extends ShelfEntry {
   /** Omitted descriptions are normalized to an empty string. */
@@ -20,6 +20,7 @@ export interface Artifact extends ShelfEntry {
   missing?: boolean;
   rawUrl?: string;
   linkBaseUrl?: string;
+  manifestPath?: string;
   discoveryRoot?: string;
   directoryId?: string;
 }
@@ -31,6 +32,8 @@ export interface Catalog {
   roots: string[];
   directories?: Array<import('@docshelf/core/directories').DirectoryEntry & { sourcePath: string; canonicalPath?: string }>;
   warnings?: string[];
+  repositories?: Awaited<ReturnType<typeof import('../../../local/repositories.mjs').inventory>>;
+  watchFiles?: string[];
 }
 
 export function artifactRoots(artifact: Artifact, roots: string[]): string[] { return artifact.discoveryRoot ? [artifact.discoveryRoot] : roots; }

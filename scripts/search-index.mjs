@@ -1,4 +1,4 @@
-import { rm } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import * as pagefind from 'pagefind';
 
@@ -25,10 +25,18 @@ export async function writeSearchIndex(outputRoot) {
       throw new Error(indexed.errors.join('\n'));
     }
 
+    // Pagefind 1.5 can return from writeFiles with pending writes. Closing the
+    // service then left zero-byte files in otherwise successful watcher builds.
+    const { files, errors } = await response.index.getFiles();
+    if (errors.length) throw new Error(errors.join('\n'));
     await rm(searchOutput, { recursive: true, force: true });
-    const written = await response.index.writeFiles({ outputPath: searchOutput });
-    if (written.errors.length > 0) {
-      throw new Error(written.errors.join('\n'));
+    for (const file of files) {
+      if (!file.content.length || file.path.split('/').some(part => !/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(part))) {
+        throw new Error(`Invalid Pagefind output: ${file.path}`);
+      }
+      const target = path.join(searchOutput, file.path);
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, file.content);
     }
 
     return indexed.page_count ?? 0;

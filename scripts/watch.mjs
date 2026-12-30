@@ -101,7 +101,8 @@ let shuttingDown = false;
 let buildSequence = 0;
 const pendingReasons = new Set();
 const sourceWatcher = new SourceWatcher(
-  reason => scheduleBuild(reason),
+  // Status is served to the browser. Keep absolute source paths out of its reasons.
+  reason => scheduleBuild(/^(?:add|change|unlink)(?:Dir)? /.test(reason) ? 'registered source changed' : reason),
   error => console.error(`[watch] ${formatError(error)}`),
 );
 
@@ -241,7 +242,8 @@ async function rebuild(reasons) {
     activeBuildRoot = buildRoot;
     setActiveRevisions(revisionState);
     activeSourceIds = new Map(shelf.artifacts.map((artifact) => [artifact.sourcePath || artifact.source, artifactSourceId(artifact)]));
-    await reportBuildStatus(buildStatus.ready(true));
+    for (const warning of shelf.warnings || []) console.warn(`[shelf] ${warning}`);
+    await reportBuildStatus(buildStatus.ready(true, shelf.warnings));
     const seconds = ((performance.now() - startedAt) / 1000).toFixed(2);
     console.log(`[build] Published ${shelf.artifacts.length} artifacts in ${seconds}s.`);
 
@@ -311,9 +313,9 @@ function runAstroBuild(buildRoot) {
 
 async function refreshSourceWatches(existingShelf) {
   const shelf = existingShelf || (await loadShelf());
-  await sourceWatcher.update(shelf.artifacts.flatMap(artifact =>
+  await sourceWatcher.update([...(shelf.watchFiles || []), ...shelf.artifacts.flatMap(artifact =>
     !artifact.directoryId && artifact.sourcePath ? [path.resolve(docShelfRoot, artifact.source), artifact.sourcePath] : [],
-  ), shelf.directories || [], { ignore: [generatedArtifactsRoot, path.dirname(generatedShelfPath)] });
+  )], shelf.directories || [], { repositories: shelf.repositories, ignore: [generatedArtifactsRoot, path.dirname(generatedShelfPath)] });
 }
 
 async function findLatestBuild() {

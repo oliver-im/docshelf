@@ -6,6 +6,10 @@
   "license": "MIT",
   "description": "Host-independent DocShelf URL and source-reference helpers.",
   "exports": {
+    "./repositories": {
+      "types": "./types/repositories.d.ts",
+      "default": "./src/repositories.js"
+    },
     "./pins": {
       "types": "./types/pins.d.ts",
       "default": "./src/pins.js"

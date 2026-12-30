@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, mkdir, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, writeFile, mkdir, rm, symlink, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
@@ -110,4 +110,39 @@ test('served report elements carry the source lines Source view shows', async t 
   visit(parse(await (await fetch(server.documentUrl(catalog.artifacts[0]))).text()));
   // Implied end tags end on their last content line; head elements are not rendered.
   assert.deepEqual(spans, ['h1 3-3', 'p 4-5', 'p 6-6', 'strong 6-6', 'ul 7-10', 'li 8-8', 'li 9-9']);
+});
+
+test('a pulled repository cannot redirect a registered asset to an unlisted file or reuse another report’s token', async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'docshelf-repository-server-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const shelf = path.join(root, 'shelf.local.json');
+  const repo = path.join(root, 'repo');
+  await mkdir(repo);
+  await writeFile(shelf, JSON.stringify({ version: 1, artifacts: [], trustedRepositoryRoots: [root] }));
+  const register = async (source: string) => {
+    await writeFile(path.join(repo, source), '<body>Report</body>');
+    await writeFile(path.join(repo, 'docshelf.json'), JSON.stringify({ version: 2, artifacts: [
+      { project: 'Example', source, title: 'Report', route: 'stable.html', assets: ['listed.txt'] },
+    ] }));
+    return loadCatalog(shelf, root);
+  };
+  const asset = path.join(repo, 'listed.txt');
+  await writeFile(asset, 'listed');
+  await writeFile(path.join(repo, 'private.txt'), 'private');
+  const server = new DocumentServer();
+  t.after(() => server.close());
+  const catalog = await register('original.html');
+  server.setCatalog(catalog);
+  await server.start();
+  const url = server.assetUrl(catalog.artifacts[0], 'listed.txt');
+  assert.equal(await (await fetch(url)).text(), 'listed');
+  await rm(asset);
+  await symlink('private.txt', asset);
+  assert.equal((await fetch(url)).status, 404);
+  await rm(asset);
+  await writeFile(asset, 'replacement');
+  const replacement = await register('replacement.html');
+  assert.equal((await fetch(url)).status, 404, 'A revoked asset must be unavailable before watcher refresh.');
+  server.setCatalog(replacement);
+  assert.equal((await fetch(url)).status, 404);
 });

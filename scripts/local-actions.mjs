@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { isWithinSourceRoots, resolveSourceRoots } from './artifacts.mjs';
+import { within } from '../packages/local/shelf.mjs';
 import { isAllowedHostHeader, isLoopbackHost } from './server-security.mjs';
 
 const runFile = promisify(execFile);
@@ -122,7 +123,7 @@ export function createLocalActionsHandler({
       // loader; never accept a browser-supplied path.
       const source = await realpath(artifact.sourcePath).catch(() => null);
       const roots = await resolveSourceRoots(workspaceRoot);
-      if (!source || !isWithinSourceRoots(roots, source)) {
+      if (!source || !isWithinSourceRoots(roots, source) || artifact.discoveryRoot && (source !== artifact.sourcePath || !within(artifact.discoveryRoot, source))) {
         return reply(409, { error: 'The source file is unavailable or outside the workspace.' });
       }
       if (!(await stat(source)).isFile()) return reply(409, { error: 'The source is no longer a file.' });

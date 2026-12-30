@@ -19,9 +19,11 @@ import { NativeMarkdownView, NATIVE_MARKDOWN_VIEW, nativeMarkdownExtension } fro
 import { RecoveryStore } from './core/editing';
 import { IndexSources } from './core/index-sources';
 import { MAX_SEARCH_CHARACTERS, type SearchContent } from './core/search-text';
+import { assertSnapshot, watchRepositories } from '../../local/repositories.mjs';
+import { prepareCreation } from '../../local/ownership.mjs';
 import { watchScope } from '../../local/watch-scope.mjs';
-import { AddModal, ProjectPicker, pickBlankFile, pickSources } from './ui/add';
-import { prepareAddition, commitAddition, prepareRemoval, removeFromShelf, prepareProjectRemoval, removeProjectFromShelf, prepareFolderRemoval, removeFolderFromShelf, documentLayout } from '../../local/shelf.mjs';
+import { AddModal, ProjectPicker, confirmRepository, pickBlankFile, pickRepositoryRoot, pickSources } from './ui/add';
+import { prepareTrust, trustRepositoryRoot, prepareAddition, commitAddition, prepareRemoval, removeFromShelf, prepareProjectRemoval, removeProjectFromShelf, prepareFolderRemoval, removeFolderFromShelf, documentLayout } from '../../local/shelf.mjs';
 import { documentTree, type DocumentTreeNode, type FolderSegment } from '@docshelf/core/directories';
 import { unreadSources } from '@docshelf/core/read-state';
 import { readPins, setPin, pinStorageKey, pinnedIdentities, folderPinIdentity, type PinKind, type PinState } from '@docshelf/core/pins';
@@ -45,6 +47,8 @@ export default class DocShelfPlugin extends Plugin {
   private watcher: FSWatcher | null = null;
   private eventWatcher: FSWatcher | null = null;
   private eventLog = '';
+  private stopRepositories: () => void = () => {};
+  private repositorySignature = '';
   private watchSignature = '';
   private knownWatchTargets = new Map<string, string>();
   private knownWatchShelf = '';
@@ -103,6 +107,8 @@ export default class DocShelfPlugin extends Plugin {
     this.addCommand({ id: 'open-shelf', name: 'Open shelf', callback: () => { void this.openShelf(); } });
     this.addCommand({ id: 'search', name: 'Search documents', callback: () => new SearchModal(this).open() });
     this.addCommand({ id: 'add', name: 'Add…', callback: () => this.showAdd() });
+    this.addCommand({ id: 'attach-repository', name: 'Attach one repository…', callback: () => { void this.trustRepositories(true); } });
+    this.addCommand({ id: 'trust-repositories', name: 'Trust repository root…', callback: () => { void this.trustRepositories(); } });
     this.addCommand({ id: 'create-blank', name: 'Create blank file…', callback: () => this.showCreate() });
     this.addCommand({ id: 'reload', name: 'Reload shelf and documents', callback: () => { void this.refresh(); } });
     this.addCommand({ id: 'configure', name: 'Configure shelf', callback: () => this.showSettings() });
@@ -150,6 +156,7 @@ export default class DocShelfPlugin extends Plugin {
     this.timer = null;
     void this.watcher?.close();
     this.watcher = null;
+    this.stopRepositories();
     void this.eventWatcher?.close();
     this.eventWatcher = null;
     void this.server.close();
@@ -213,20 +220,25 @@ export default class DocShelfPlugin extends Plugin {
       if (this.disposed || settings !== this.settings) return;
       const contents = new Map<string, SearchContent>();
       const revisions = new Map<string, string>();
+      const owners = new Map<string, Artifact>();
       const failures: string[] = [...(catalog.warnings || [])];
       let indexedCharacters = 0;
       this.indexSources.retain(new Set(catalog.artifacts.map(artifact => artifact.sourcePath || artifact.source)));
       for (const artifact of catalog.artifacts) {
         if (this.disposed || settings !== this.settings) return;
+        if (artifact.manifestPath && !owners.has(artifact.manifestPath)) {
+          assertSnapshot(artifact, true);
+          owners.set(artifact.manifestPath, artifact);
+        }
         try {
           const budget = MAX_SEARCH_CHARACTERS - indexedCharacters;
-          const local = artifact.sourcePath ? await this.indexSources.read(artifact.sourcePath, artifactRoots(artifact, catalog.roots), budget) : undefined;
+          const local = artifact.sourcePath ? await this.indexSources.read(artifact.sourcePath, artifactRoots(artifact, catalog.roots), budget, !!artifact.manifestPath) : undefined;
           const remote = this.remoteCache.get(artifact.source);
           const content = local || (remote === undefined ? undefined : this.indexSources.remote(artifact.source, remote, budget));
           const contentRevision = content?.revision || '';
           const assets = await Promise.all((artifact.assets || []).map(async asset => {
             try {
-              const assetPath = await canonicalFile(path.resolve(path.dirname(artifact.sourcePath!), asset), catalog.roots);
+              const assetPath = await canonicalFile(path.resolve(path.dirname(artifact.sourcePath!), asset), artifactRoots(artifact, catalog.roots), !!artifact.manifestPath);
               const info = await stat(assetPath);
               return [asset, info.mtimeMs, info.size, info.ino];
             } catch (error) {
@@ -248,6 +260,8 @@ export default class DocShelfPlugin extends Plugin {
         }
       }
       if (this.disposed || settings !== this.settings) return;
+      // A clone or approval can change while the search index is being built.
+      for (const artifact of owners.values()) assertSnapshot(artifact, true);
       this.catalog = catalog;
       this.pinsKey = `docshelf:obsidian:pins:${catalog.shelfPath}`;
       this.loadPins();
@@ -285,6 +299,13 @@ export default class DocShelfPlugin extends Plugin {
     if (this.disposed) return;
     const shelfPath = this.shelfPath();
     const sources = new Set([shelfPath, await realpath(shelfPath).catch(() => shelfPath)]);
+    const snapshot = catalog?.repositories;
+    if (this.repositorySignature !== (snapshot?.signature || '')) {
+      this.stopRepositories();
+      this.repositorySignature = snapshot?.signature || '';
+      this.stopRepositories = watchRepositories(snapshot, () => this.scheduleRefresh());
+    }
+    for (const file of catalog?.watchFiles || []) sources.add(file);
     const watchShelf = JSON.stringify([shelfPath, this.settings.workspaceRoot]);
     if (watchShelf !== this.knownWatchShelf) this.knownWatchTargets.clear();
     this.knownWatchShelf = watchShelf;
@@ -295,7 +316,7 @@ export default class DocShelfPlugin extends Plugin {
         // A dangling registered symlink loses its canonical path in the
         // catalog. Continue watching its last validated target for recovery.
         const target = artifact.canonicalPath || (artifact.missing ? this.knownWatchTargets.get(artifact.sourcePath) : undefined);
-        if (target && catalog?.roots.some(root => within(root, target))) {
+        if (target && catalog && artifactRoots(artifact, catalog.roots).some(root => within(root, target))) {
           sources.add(target);
           targets.set(artifact.sourcePath, target);
         }
@@ -326,7 +347,12 @@ export default class DocShelfPlugin extends Plugin {
 
   async readArtifact(artifact: Artifact): Promise<string> {
     if (this.disposed || !this.catalog?.artifacts.some(item => item.id === artifact.id && item.source === artifact.source)) throw new Error('This document is no longer registered.');
-    if (artifact.sourcePath) return (await readBoundedFile(artifact.sourcePath, artifactRoots(artifact, this.catalog.roots), MAX_DOCUMENT_BYTES)).toString('utf8');
+    if (artifact.sourcePath) {
+      assertSnapshot(artifact, true);
+      const bytes = await readBoundedFile(artifact.sourcePath, artifactRoots(artifact, this.catalog.roots), MAX_DOCUMENT_BYTES, !!artifact.manifestPath);
+      assertSnapshot(artifact, true);
+      return bytes.toString('utf8');
+    }
     if (artifact.kind !== 'github' || !artifact.rawUrl) throw new Error('This remote source cannot be downloaded.');
     const cached = this.remoteCache.get(artifact.source);
     if (cached !== undefined) return cached;
@@ -579,6 +605,30 @@ export default class DocShelfPlugin extends Plugin {
     shell.showItemInFolder(this.recovery.directory);
   }
 
+  private async trustRepositories(exact = false): Promise<void> {
+    if (this.disposed || this.pickingSources) return;
+    const settings = this.settings;
+    this.pickingSources = true;
+    try {
+      const shelfPath = this.shelfPath();
+      const base = path.dirname(shelfPath);
+      const root = await pickRepositoryRoot(workspaceDirectory(base, settings.workspaceRoot), exact);
+      if (!root || this.disposed) return;
+      const roots = await Promise.all([realpath(base), realpath(workspaceDirectory(base, settings.workspaceRoot))]);
+      const options = { shelfPath, roots, root, exact };
+      const preview = await prepareTrust(options);
+      if (!await confirmRepository(preview.root, exact ? 'Attach repository' : 'Trust folder', exact
+        ? 'Load only this repository’s docshelf.json and future updates? HTML may run scripts. Add and Remove can change this index.'
+        : 'DocShelf will load docshelf.json from all current and future direct child folders. HTML may run scripts. Add and Remove can change those indexes. Only trust a workspace you control.')) return;
+      await trustRepositoryRoot(options, preview.revision, async () => {
+        if (this.disposed || settings !== this.settings) throw new Error('The shelf settings changed. Try again.');
+      });
+      await this.refresh();
+      new Notice(this.error || (exact ? 'Repository attached to the local shelf.' : 'Trusted repository root saved to the local shelf.'));
+    } catch (error) { new Notice(message(error)); }
+    finally { this.pickingSources = false; }
+  }
+
   async showCreate(project = ''): Promise<void> {
     if (this.disposed || this.pickingSources) return;
     if (!project) {
@@ -598,12 +648,16 @@ export default class DocShelfPlugin extends Plugin {
       if (!source || this.disposed) return;
       const roots = await Promise.all([realpath(base), realpath(workspaceDirectory(base, workspaceRoot))]);
       if (this.shelfPath() !== shelfPath || this.settings.workspaceRoot !== workspaceRoot) throw new Error('The shelf settings changed. Try creating again.');
-      created = await createBlankFile(source, roots);
+      const creation = await prepareCreation({ shelfPath, roots, project }, source);
+      if (creation.destination && !await confirmRepository(creation.shelfFile, 'Create', 'Create the file in this repository and include it on the shelf?')) return;
+      await creation.validate();
+      if (this.disposed || this.shelfPath() !== shelfPath || this.settings.workspaceRoot !== workspaceRoot) throw new Error('The shelf settings changed.');
+      created = await createBlankFile(source, creation.roots);
       if (this.disposed || this.shelfPath() !== shelfPath || this.settings.workspaceRoot !== workspaceRoot) throw new Error('The shelf settings changed.');
       if (await canonicalFile(source, roots) !== created.path) throw new Error('The selected location changed.');
       // Preserve the selected spelling (including a benign parent alias)
       // so registration routes remain relative to the shared shelf.
-      await this.addSources([source], project, { shelfPath, workspaceRoot, created });
+      await this.addSources([source], project, { shelfPath, workspaceRoot, created, owner: creation.shelfFile });
       if (this.shelfPath() !== shelfPath || this.settings.workspaceRoot !== workspaceRoot) throw new Error('The shelf settings changed.');
       const artifact = this.catalog && findSource(this.catalog, created.path);
       if (!artifact || artifact.missing) throw new Error('The new file did not appear on the refreshed shelf.');
@@ -635,7 +689,7 @@ export default class DocShelfPlugin extends Plugin {
     } finally { this.pickingSources = false; }
   }
 
-  async addSources(sources: string[], project = '', binding?: { shelfPath: string; workspaceRoot: string; created: CreatedFile }): Promise<void> {
+  async addSources(sources: string[], project = '', binding?: { shelfPath: string; workspaceRoot: string; created: CreatedFile; owner: string }): Promise<void> {
     if (this.disposed) return;
     const progress = new Notice('Adding to shelf…', 0);
     let baseline: Set<string> | null = null;
@@ -646,7 +700,14 @@ export default class DocShelfPlugin extends Plugin {
       if (binding && (binding.shelfPath !== shelfPath || binding.workspaceRoot !== workspaceRoot)) throw new Error('The shelf settings changed.');
       const roots = await Promise.all([realpath(base), realpath(workspaceDirectory(base, workspaceRoot))]);
       const options = { shelfPath, roots, sources, project };
-      const prepared = await prepareAddition(options, binding?.created);
+      let prepared = await prepareAddition(options, binding?.created);
+      if (binding && binding.owner !== prepared.shelfFile) throw new Error('The repository index changed.');
+      if (!binding && prepared.guard.repository && (prepared.documents.length || prepared.foldersAdded)) {
+        if (!await confirmRepository(prepared.shelfFile, 'Add', `Add ${prepared.documents.length} document(s) and ${prepared.foldersAdded} watched folder(s) to “${project}” in this repository index?`)) return;
+        const revision = prepared.revision;
+        prepared = await prepareAddition(options);
+        if (prepared.revision !== revision) throw new Error('The shelf or selected paths changed. Try adding again.');
+      }
       if (this.disposed) return;
       if (this.shelfPath() !== shelfPath || this.settings.workspaceRoot !== workspaceRoot) throw new Error('The shelf settings changed. Try adding again.');
       baseline = this.additionBaseline = new Set(this.catalog?.artifacts.map(sourceIdentity));
@@ -683,24 +744,28 @@ export default class DocShelfPlugin extends Plugin {
     const base = path.dirname(shelfPath);
     const workspaceRoot = this.settings.workspaceRoot;
     const roots = await Promise.all([realpath(base), realpath(workspaceDirectory(base, workspaceRoot))]);
-    const commit = (remove: () => Promise<unknown>) => async (_trash = false) => {
+    const checkSettings = async () => {
       if (this.disposed || this.shelfPath() !== shelfPath || this.settings.workspaceRoot !== workspaceRoot) throw new Error('The shelf settings changed. Close this dialog and try again.');
+    };
+    const commit = (remove: () => Promise<unknown>) => async (_trash = false) => {
+      await checkSettings();
       await remove();
       await this.refresh();
     };
     if ('project' in target && target.folder) {
       const options = { shelfPath, roots, project: target.project, folder: target.folder };
       const prepared = await prepareFolderRemoval(options);
-      return { title: prepared.title, documents: prepared.documents, folders: prepared.folders, foldersExcluded: prepared.foldersExcluded, commit: commit(() => removeFolderFromShelf(options, prepared.revision)) };
+      return { destination: prepared.guard.destination, title: prepared.title, documents: prepared.documents, folders: prepared.folders, foldersExcluded: prepared.foldersExcluded, commit: commit(() => removeFolderFromShelf(options, prepared.revision, checkSettings)) };
     }
     if ('project' in target) {
       const options = { shelfPath, roots, project: target.project };
       const prepared = await prepareProjectRemoval(options);
-      return { title: prepared.title, documents: prepared.documents, folders: prepared.folders, foldersExcluded: prepared.foldersExcluded, commit: commit(() => removeProjectFromShelf(options, prepared.revision)) };
+      return { destination: prepared.guard.destination, title: prepared.title, documents: prepared.documents, folders: prepared.folders, foldersExcluded: prepared.foldersExcluded, commit: commit(() => removeProjectFromShelf(options, prepared.revision, checkSettings)) };
     }
     const options = { shelfPath, roots, route: target.artifact.route, source: target.artifact.source };
     const prepared = await prepareRemoval(options);
     const artifact = target.artifact;
+    if ((prepared.guard.repository ? prepared.shelfFile : undefined) !== artifact.manifestPath) throw new Error('This registration changed. Reload the shelf and try again.');
     const sourceRoots = artifactRoots(artifact, roots);
     const candidate = artifact.sourcePath && !artifact.missing
       ? await (async () => this.editingSource(artifact) ? undefined : trashCandidate(artifact.sourcePath!, sourceRoots))().catch(() => undefined) : undefined;
@@ -714,11 +779,14 @@ export default class DocShelfPlugin extends Plugin {
       return current.file;
     };
     return {
-      title: artifact.title, documents: 1, folders: 0, foldersExcluded: prepared.foldersExcluded, trashPath,
+      destination: prepared.guard.destination, title: artifact.title, documents: 1, folders: 0, foldersExcluded: prepared.foldersExcluded, trashPath,
       commit: async (trash = false) => {
-        if (this.disposed || this.shelfPath() !== shelfPath || this.settings.workspaceRoot !== workspaceRoot) throw new Error('The shelf settings changed. Close this dialog and try again.');
-        if (trash) await checkTrash();
-        await removeFromShelf(options, prepared.revision);
+        const validate = async () => {
+          await checkSettings();
+          if (trash) await checkTrash();
+        };
+        await validate();
+        await removeFromShelf(options, prepared.revision, validate);
         try {
           // Remove the registration first so native auto-save cannot recreate
           // it and a failing shelf write never trashes the original.
@@ -735,7 +803,7 @@ export default class DocShelfPlugin extends Plugin {
   async revealArtifact(artifact: Artifact): Promise<void> {
     if (!artifact.sourcePath || !this.catalog) return;
     try {
-      const file = await canonicalFile(artifact.sourcePath, artifactRoots(artifact, this.catalog.roots));
+      const file = await canonicalFile(artifact.sourcePath, artifactRoots(artifact, this.catalog.roots), !!artifact.manifestPath);
       shell.showItemInFolder(file);
     } catch (error) { new Notice(message(error)); }
   }

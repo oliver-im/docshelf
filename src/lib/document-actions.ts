@@ -14,6 +14,7 @@ interface DocumentArtifact {
   title: string;
   project?: string;
   source?: string;
+  sourceId?: string;
   embedUrl?: string;
   imported?: boolean;
 }
@@ -244,7 +245,7 @@ export function createDocumentActions(options: {
       const response = await fetch(`${options.basePath}__docshelf/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-DocShelf-Request': 'document-actions', 'X-DocShelf-Token': token! },
-        body: JSON.stringify({ action, ...('artifact' in target ? { route: target.artifact.route } : { project: target.project, folder: target.folder }), revision }),
+        body: JSON.stringify({ action, ...('artifact' in target ? { route: target.artifact.route, sourceId: target.artifact.sourceId } : { project: target.project, folder: target.folder }), revision }),
       });
       const result = await responseRecord(response);
       if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : `Could not remove the ${kind}.`);
@@ -262,6 +263,7 @@ export function createDocumentActions(options: {
           if (typeof documents !== 'number' || typeof folders !== 'number') throw new Error('The local server returned an invalid removal preview.');
           detail.textContent = groupRemovalDetail(kind, documents, folders, foldersExcluded);
         } else detail.textContent = foldersExcluded ? 'This document will also be excluded from its watched folders so it stays off the shelf.' : 'You can add it again later.';
+        if (typeof prepared.destination === 'string') detail.textContent += ` This updates ${prepared.destination}.`;
       }
       confirm.disabled = false;
       confirm.onclick = async () => {

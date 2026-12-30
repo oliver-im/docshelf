@@ -7,7 +7,9 @@ import { parseClaudeArtifactUrl } from '@docshelf/core/claude-artifacts';
 import { parseGitHubMarkdownUrl } from '@docshelf/core/github-markdown';
 import { distinctTitle } from '@docshelf/core/directories';
 import { MAX_REMOTE_BYTES, type Artifact, type Catalog } from './types';
-import { expandShelf } from '../../../local/shelf.mjs';
+import { ASSET_TYPES, safeRelative } from '@docshelf/core/repositories';
+export { ASSET_TYPES, safeRelative } from '@docshelf/core/repositories';
+import { bindSnapshot, expandCatalog, fileStamp } from '../../../local/repositories.mjs';
 
 /** Files are named by their filename, which is always present and matches the disk; a distinct inferred title is secondary. */
 export function documentLabel(artifact: Pick<Artifact, 'kind' | 'source' | 'title'>): { name: string; title: string } {
@@ -15,14 +17,6 @@ export function documentLabel(artifact: Pick<Artifact, 'kind' | 'source' | 'titl
   const name = artifact.kind === 'github' ? parseGitHubMarkdownUrl(artifact.source)?.fileName || '' : artifact.source.split(/[\\/]/).pop() || '';
   return name ? { name, title: distinctTitle(artifact.title, name) } : { name: artifact.title, title: '' };
 }
-
-export const ASSET_TYPES: Record<string, string> = {
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
-  '.webp': 'image/webp', '.avif': 'image/avif', '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
-  '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
-  '.json': 'application/json', '.csv': 'text/csv; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
-  '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf',
-};
 
 function required(value: unknown, field: string, index: number): string {
   if (typeof value !== 'string' || !value.trim() || value.length > 8192 || value.includes('\0')) {
@@ -37,11 +31,6 @@ function optionalDescription(value: unknown, index: number): string {
     throw new Error(`Artifact ${index + 1}: description must be a string of at most 8192 characters without NUL characters.`);
   }
   return value.trim();
-}
-
-export function safeRelative(value: string): boolean {
-  return value.length > 0 && !/[\\\0?#%:]/.test(value) && !value.startsWith('/') &&
-    value.split('/').every(part => part !== '' && part !== '.' && part !== '..' && !part.startsWith('.'));
 }
 
 interface CatalogOptions { allowUnavailableFiles?: boolean }
@@ -67,10 +56,13 @@ export async function loadCatalog(shelfPath: string, configuredRoot?: string, op
   const shelfDirectory = path.dirname(path.resolve(shelfPath));
   const roots = [...new Set(await Promise.all([realpath(shelfDirectory), realpath(workspaceDirectory(shelfDirectory, configuredRoot))]))];
   for (const root of roots) if (!(await stat(root)).isDirectory()) throw new Error('Workspace must be a directory.');
+  // Never bind old approvals to a replacement shelf that arrived during the read.
+  const shelfStamp = fileStamp((await canonicalFileInfo(shelfPath, roots)).path);
   const bytes = await readBoundedFile(shelfPath, roots, MAX_REMOTE_BYTES);
+  if (fileStamp(shelfPath) !== shelfStamp) throw new Error('The shelf changed while loading. Reload the shelf.');
   let parsed: unknown;
   try { parsed = JSON.parse(bytes.toString('utf8')); } catch { throw new Error('Shelf is not valid JSON.'); }
-  const expanded = await expandShelf(parsed, shelfDirectory, roots, { allowUnavailable: options.allowUnavailableFiles });
+  const expanded = await expandCatalog(parsed, { shelfPath, base: shelfDirectory, roots, allowUnavailable: options.allowUnavailableFiles });
   const routes = new Set<string>();
   const sources = new Set<string>();
   const artifacts: Artifact[] = [];
@@ -82,11 +74,14 @@ export async function loadCatalog(shelfPath: string, configuredRoot?: string, op
       project: required(input.project, 'project', index), source: required(input.source, 'source', index),
       route: required(input.route, 'route', index), title: required(input.title, 'title', index),
       description: optionalDescription(input.description, index),
+      ...(typeof input.manifestPath === 'string' ? { manifestPath: input.manifestPath } : {}),
     };
     if (!safeRelative(entry.route) || !/\.html$/i.test(entry.route)) throw new Error(`Artifact ${index + 1}: route must be a relative .html path without traversal.`);
     if (routes.has(entry.route)) throw new Error(`Duplicate route: ${entry.route}`);
     routes.add(entry.route);
-    const id = createHash('sha256').update(entry.route).digest('hex').slice(0, 24);
+    // A moved clone or reassigned route must not inherit another report's read capability.
+    const key = entry.manifestPath ? JSON.stringify([entry.route, entry.manifestPath, entry.source]) : entry.route;
+    const id = createHash('sha256').update(key).digest('hex').slice(0, 24);
     const claude = parseClaudeArtifactUrl(entry.source);
     const github = parseGitHubMarkdownUrl(entry.source);
     let artifact: Artifact;
@@ -104,7 +99,7 @@ export async function loadCatalog(shelfPath: string, configuredRoot?: string, op
       const discoveryRoot = typeof input.discoveryRoot === 'string' ? input.discoveryRoot : undefined;
       const directoryId = typeof input.directoryId === 'string' ? input.directoryId : undefined;
       let missing = false;
-      const file = await registeredFile(sourcePath, discoveryRoot ? [discoveryRoot] : roots, options, () => { missing = true; });
+      const file = await registeredFile(sourcePath, discoveryRoot ? [discoveryRoot] : roots, entry.manifestPath ? { allowUnavailableFiles: true } : options, () => { missing = true; });
       if (file) modifiedTimes.set(entry.route, file.info.mtimeMs);
       artifact = { ...entry, id, sourcePath, canonicalPath: file?.path, ...(missing ? { missing: true } : {}), kind: ['.md', '.markdown'].includes(extension) ? 'markdown' : 'html', ...(discoveryRoot ? { discoveryRoot, directoryId } : {}) };
     }
@@ -117,14 +112,15 @@ export async function loadCatalog(shelfPath: string, configuredRoot?: string, op
       const values: unknown[] = input.assets;
       for (const value of values) {
         if (typeof value !== 'string' || !safeRelative(value) || !ASSET_TYPES[path.extname(value).toLowerCase()]) throw new Error(`Artifact ${index + 1}: invalid asset path.`);
-        await registeredFile(path.resolve(path.dirname(artifact.sourcePath), value), roots, options);
+        await registeredFile(path.resolve(path.dirname(artifact.sourcePath), value), artifact.discoveryRoot ? [artifact.discoveryRoot] : roots, entry.manifestPath ? { allowUnavailableFiles: true } : options);
         assets.add(value);
       }
       artifact.assets = [...assets];
     }
+    bindSnapshot(artifact, expanded.snapshot, shelfPath, shelfStamp);
     artifacts.push(artifact);
   }
-  return { shelfPath: path.resolve(shelfPath), roots, artifacts, modifiedTimes, directories: expanded.directories, warnings: expanded.warnings };
+  return { shelfPath: path.resolve(shelfPath), roots, artifacts, modifiedTimes, directories: expanded.directories, warnings: expanded.warnings, repositories: expanded.snapshot, watchFiles: expanded.watchFiles };
 }
 
 /** The document a registration points to, unchanged by its route or by an equivalent spelling of its source. */

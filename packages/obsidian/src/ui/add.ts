@@ -4,6 +4,16 @@ import type DocShelfPlugin from '../main';
 import { message } from '../core/types';
 import { dialog } from '@electron/remote';
 
+export async function pickRepositoryRoot(defaultPath: string, exact: boolean): Promise<string | undefined> {
+  const result = await dialog.showOpenDialog({ title: exact ? 'Choose the repository containing docshelf.json' : 'Choose the parent of your trusted repositories', buttonLabel: 'Review', properties: ['openDirectory'], defaultPath });
+  return result.canceled ? undefined : result.filePaths[0];
+}
+
+export async function confirmRepository(location: string, action: string, message: string): Promise<boolean> {
+  const result = await dialog.showMessageBox({ type: 'question', title: 'DocShelf', message, detail: location, buttons: ['Cancel', action], defaultId: 0, cancelId: 0 });
+  return result.response === 1;
+}
+
 export async function pickSources(shelfPath: string, project: string): Promise<string[]> {
   const result = await dialog.showOpenDialog({ title: `Add to DocShelf: ${project}`, buttonLabel: 'Add', properties: ['openFile', 'openDirectory', 'multiSelections', 'showHiddenFiles'], defaultPath: path.dirname(shelfPath) });
   return result.canceled ? [] : result.filePaths;
