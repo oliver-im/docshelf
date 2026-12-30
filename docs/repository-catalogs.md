@@ -10,7 +10,7 @@ Use this option when the repository has unrelated neighbors. The local shelf sto
 
 1. Update both apps if they [share a shelf](unification.md#use-one-shelf). Keep the current shelf and workspace settings.
 2. Clone the repository inside the workspace. Verify its top-level `docshelf.json` and the documents it lists.
-3. In Web, open **+**, choose **Attach one repository**, enter the absolute repository directory and choose **Preview**. In Obsidian, run **DocShelf: Attach one repository…** and choose that same directory.
+3. In Web, open **+**, choose **Attach one repository**, enter the absolute repository directory and choose **Preview**. In Obsidian, use **Add…** and select `docshelf.json` by itself, or run **DocShelf: Attach one repository…** and select the repository directory.
 4. Check the path and choose **Attach repository**. One approval covers both apps if they share the shelf. Repeat on each device.
 
 Use a real directory and a regular index file. Approval and registration previews expire if the index changes, even when another file with identical contents replaces it. After approval, Git can atomically replace the index inside the same directory. A symbolic link or a different directory at the same path cannot inherit approval. To disconnect, remove its object from the local `trustedRepositories` array. After a move or a fresh clone, remove the old approval and attach the new location.

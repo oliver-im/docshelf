@@ -90,7 +90,7 @@ export class AddModal extends Modal {
   onOpen(): void {
     this.titleEl.setText('Add to shelf');
     this.contentEl.addClass('docshelf-add');
-    this.contentEl.createEl('p', { text: 'Choose files, folders, or a mixture. Folders include their subfolders and update automatically.' });
+    this.contentEl.createEl('p', { text: 'Choose files, folders, or a mixture. Folders include their subfolders and update automatically. Enter a single docshelf.json path to attach a repository.' });
     this.contentEl.createEl('label', { text: 'Files or folders', attr: { for: 'docshelf-add-sources' } });
     const sources = this.contentEl.createEl('textarea', { attr: { id: 'docshelf-add-sources', rows: '5', placeholder: 'One path per line, absolute or relative to the shelf file', 'aria-label': 'Files or folders' } });
     let pending = false;
@@ -105,7 +105,7 @@ export class AddModal extends Modal {
       if (pending) return;
       pending = true; action.disabled = true; action.setText('Adding…'); error.setText('');
       try {
-        await this.plugin.addSources(sources.value.split('\n').map(value => value.trim()).filter(Boolean), this.project);
+        await this.plugin.addPathsFromUI(sources.value.split('\n').map(value => value.trim()).filter(Boolean), this.project);
         this.close();
       } catch (caught) { error.setText(message(caught)); }
       finally { pending = false; action.disabled = false; action.setText('Add'); }
