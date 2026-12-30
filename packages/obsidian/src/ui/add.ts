@@ -1,5 +1,8 @@
 import { Modal, SuggestModal } from 'obsidian';
 import path from 'node:path';
+import { stat } from 'node:fs/promises';
+import { within } from '../core/files';
+import type { Catalog } from '../core/types';
 import type DocShelfPlugin from '../main';
 import { message } from '../core/types';
 import { dialog } from '@electron/remote';
@@ -15,7 +18,7 @@ export async function confirmRepository(location: string, action: string, messag
 }
 
 export async function pickSources(shelfPath: string, project: string): Promise<string[]> {
-  const result = await dialog.showOpenDialog({ title: `Add to DocShelf: ${project}`, buttonLabel: 'Add', properties: ['openFile', 'openDirectory', 'multiSelections', 'showHiddenFiles'], defaultPath: path.dirname(shelfPath) });
+  const result = await dialog.showOpenDialog({ title: project ? `Add to DocShelf: ${project}` : 'Choose files or folders for DocShelf', buttonLabel: project ? 'Add' : 'Choose', properties: ['openFile', 'openDirectory', 'multiSelections', 'showHiddenFiles'], defaultPath: path.dirname(shelfPath) });
   return result.canceled ? [] : result.filePaths;
 }
 
@@ -24,17 +27,37 @@ export async function pickBlankFile(shelfPath: string, project: string): Promise
   return result.canceled ? undefined : result.filePath;
 }
 
-interface ProjectChoice { name: string; create: boolean }
+/** A suggestion only: registration still validates the selected paths and index. */
+export async function suggestProject(sources: string[], catalog: Catalog | null): Promise<string> {
+  const folders = await Promise.all(sources.map(async source => {
+    const info = await stat(source).catch(() => undefined);
+    return info?.isDirectory() ? source : path.dirname(source);
+  }));
+  const matches = sources.map((source, index) => {
+    const watched = (catalog?.directories || []).filter(directory => within(directory.sourcePath, source));
+    if (watched.length) return new Set(watched.map(directory => directory.project));
+    return new Set((catalog?.artifacts || []).filter(artifact => artifact.sourcePath && path.dirname(artifact.sourcePath) === folders[index]).map(artifact => artifact.project));
+  });
+  const first = matches[0];
+  if (first?.size === 1 && matches.every(match => match.size === 1 && match.has([...first][0]))) return [...first][0];
+  const repositories = (catalog?.repositories?.files || []) as { file: string }[];
+  const repository = repositories.find(entry => sources.every(source => within(path.dirname(entry.file), source)));
+  const common = folders[0] && folders.every(folder => folder === folders[0]) ? folders[0] :
+    sources[0] && sources.every(source => path.dirname(source) === path.dirname(sources[0])) ? path.dirname(sources[0]) : '';
+  return path.basename(repository ? path.dirname(repository.file) : common).trim() || 'Documents';
+}
+
+interface ProjectChoice { name: string; create: boolean; suggested?: boolean }
 
 export class ProjectPicker extends SuggestModal<ProjectChoice> {
-  constructor(private plugin: DocShelfPlugin, private choose: (project: string) => void, private dismiss: () => void, private creating = false) {
+  constructor(private plugin: DocShelfPlugin, private choose: (project: string) => void, private dismiss: () => void, private creating = false, private suggested = '') {
     super(plugin.app);
     this.modalEl.addClass('docshelf-project-picker');
-    this.setPlaceholder('Choose a project or type a new name…');
+    this.setPlaceholder(this.suggested ? 'Choose a project for your selection or type a new name…' : 'Choose a project or type a new name…');
     this.inputEl.setAttribute('aria-label', 'Project');
     this.inputEl.maxLength = 300;
     this.emptyStateText = 'Type a name to create a project.';
-    this.setInstructions([{ command: '↑↓', purpose: 'Choose project' }, { command: '↵', purpose: this.creating ? 'Choose new file location' : 'Choose files and folders' }, { command: 'esc', purpose: 'Cancel' }]);
+    this.setInstructions([{ command: '↑↓', purpose: 'Choose project' }, { command: '↵', purpose: this.creating ? 'Choose new file location' : this.suggested ? 'Add to project' : 'Choose files and folders' }, { command: 'esc', purpose: 'Cancel' }]);
   }
 
   getSuggestions(query: string): ProjectChoice[] {
@@ -45,12 +68,15 @@ export class ProjectPicker extends SuggestModal<ProjectChoice> {
     ])].sort((a, b) => a.localeCompare(b));
     const matches = projects.filter(project => project.toLocaleLowerCase().includes(name.toLocaleLowerCase())).map(project => ({ name: project, create: false }));
     if (name && name.length <= 300 && !projects.includes(name)) matches.unshift({ name, create: true });
+    if (!name && this.suggested) {
+      return [{ name: this.suggested, create: !projects.includes(this.suggested), suggested: true }, ...matches.filter(choice => choice.name !== this.suggested)];
+    }
     return matches;
   }
 
   renderSuggestion(choice: ProjectChoice, el: HTMLElement): void {
     el.dataset.docshelfProject = choice.name;
-    el.setText(choice.create ? `Create project “${choice.name}”` : choice.name);
+    el.setText((choice.create ? `Create project “${choice.name}”` : choice.name) + (choice.suggested ? ' · suggested' : ''));
   }
 
   onChooseSuggestion(choice: ProjectChoice): void { this.choose(choice.name); }

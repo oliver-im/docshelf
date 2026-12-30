@@ -22,7 +22,7 @@ import { MAX_SEARCH_CHARACTERS, type SearchContent } from './core/search-text';
 import { assertSnapshot, watchRepositories } from '../../local/repositories.mjs';
 import { prepareCreation } from '../../local/ownership.mjs';
 import { watchScope } from '../../local/watch-scope.mjs';
-import { AddModal, ProjectPicker, confirmRepository, pickBlankFile, pickRepositoryRoot, pickSources } from './ui/add';
+import { AddModal, ProjectPicker, confirmRepository, pickBlankFile, pickRepositoryRoot, pickSources, suggestProject } from './ui/add';
 import { prepareTrust, trustRepositoryRoot, prepareAddition, commitAddition, prepareRemoval, removeFromShelf, prepareProjectRemoval, removeProjectFromShelf, prepareFolderRemoval, removeFolderFromShelf, documentLayout } from '../../local/shelf.mjs';
 import { documentTree, type DocumentTreeNode, type FolderSegment } from '@docshelf/core/directories';
 import { unreadSources } from '@docshelf/core/read-state';
@@ -671,19 +671,34 @@ export default class DocShelfPlugin extends Plugin {
   }
 
   async showAdd(project = ''): Promise<void> {
-    if (this.disposed || this.pickingSources) return;
-    if (!project) {
-      if (!this.projectPicker) {
-        this.projectPicker = new ProjectPicker(this, name => { void this.showAdd(name); }, () => { this.projectPicker = null; });
-        this.projectPicker.open();
-      }
+    if (this.disposed || this.pickingSources || this.projectPicker) return;
+    if (process.platform !== 'darwin') {
+      if (project) { new AddModal(this, project).open(); return; }
+      this.projectPicker = new ProjectPicker(this, name => { new AddModal(this, name).open(); }, () => { this.projectPicker = null; });
+      this.projectPicker.open();
       return;
     }
-    if (process.platform !== 'darwin') { new AddModal(this, project).open(); return; }
+    const shelfPath = this.shelfPath();
+    const workspaceRoot = this.settings.workspaceRoot;
     this.pickingSources = true;
+    const add = async (sources: string[], name: string) => {
+      this.pickingSources = true;
+      try {
+        if (this.disposed) return;
+        if (this.shelfPath() !== shelfPath || this.settings.workspaceRoot !== workspaceRoot) throw new Error('The shelf settings changed. Try adding again.');
+        await this.addSources(sources, name);
+      } catch (error) {
+        if (!this.disposed) new Notice(`Could not add to shelf: ${message(error)}`, 8000);
+      } finally { this.pickingSources = false; }
+    };
     try {
-      const sources = await pickSources(this.shelfPath(), project);
-      if (!this.disposed && sources.length) await this.addSources(sources, project);
+      const sources = await pickSources(shelfPath, project);
+      if (this.disposed || !sources.length) return;
+      if (project) { await add(sources, project); return; }
+      const suggested = await suggestProject(sources, this.catalog);
+      if (this.disposed) return;
+      this.projectPicker = new ProjectPicker(this, name => { void add(sources, name); }, () => { this.projectPicker = null; }, false, suggested);
+      this.projectPicker.open();
     } catch (error) {
       if (!this.disposed) new Notice(`Could not add to shelf: ${message(error)}`, 8000);
     } finally { this.pickingSources = false; }
