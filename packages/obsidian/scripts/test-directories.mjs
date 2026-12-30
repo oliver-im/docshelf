@@ -31,27 +31,29 @@ export async function testDirectories({ page, poll, workspace, shelfPath }) {
     await page.locator('.docshelf-project-picker [data-docshelf-project]').filter({ hasText: name }).click();
   };
   await page.getByLabel('Add…', { exact: true }).first().click();
-  await page.waitForSelector('.docshelf-project-picker');
+  await poll(() => page.evaluate(() => window.docshelfPickerTest.calls.length === 1), 'Add did not open the native chooser first.');
   await page.evaluate(() => app.plugins.getPlugin('docshelf').showAdd());
-  assert.equal(await page.locator('.docshelf-project-picker').count(), 1, 'Repeated Add commands must keep one project chooser.');
-  assert.equal(await page.evaluate(() => window.docshelfPickerTest.calls.length), 0, 'Choose a project before opening the file picker.');
-  await page.getByRole('textbox', { name: 'Project', exact: true }).press('Escape');
-  assert.equal(await page.locator('.docshelf-project-picker').count(), 0);
-  assert.equal(await page.evaluate(() => window.docshelfPickerTest.calls.length), 0);
-  assert.deepEqual(JSON.parse(await readFile(shelfPath, 'utf8')), baseline);
-
-  await page.getByLabel('Add…', { exact: true }).first().click();
-  await chooseProject();
-  await page.evaluate(() => app.plugins.getPlugin('docshelf').showAdd('Watched project'));
-  assert.deepEqual(await page.evaluate(() => window.docshelfPickerTest.calls.map(call => ({ properties: call.options.properties, buttonLabel: call.options.buttonLabel, title: call.options.title, modalOpen: call.modalOpen }))), [{ properties: ['openFile', 'openDirectory', 'multiSelections', 'showHiddenFiles'], buttonLabel: 'Add', title: 'Add to DocShelf: Watched project', modalOpen: false }]);
+  assert.deepEqual(await page.evaluate(() => window.docshelfPickerTest.calls.map(call => ({ properties: call.options.properties, buttonLabel: call.options.buttonLabel, title: call.options.title, modalOpen: call.modalOpen }))), [{ properties: ['openFile', 'openDirectory', 'multiSelections', 'showHiddenFiles'], buttonLabel: 'Choose', title: 'Choose files or folders for DocShelf', modalOpen: false }]);
   await page.evaluate(() => { window.docshelfPickerTest.resolve({ canceled: true, filePaths: [] }); window.docshelfPickerTest.hold = false; });
   await poll(() => page.evaluate(() => !app.plugins.getPlugin('docshelf').pickingSources), 'Cancel did not finish the picker.');
   assert.equal(await page.locator('.docshelf-add, .docshelf-project-picker').count(), 0, 'Cancelling the picker must not open another window.');
   assert.deepEqual(JSON.parse(await readFile(shelfPath, 'utf8')), baseline, 'Cancelling must not create an empty project.');
+
+  await page.evaluate(folder => { window.docshelfPickerTest.paths = [folder]; }, directory);
+  await page.getByLabel('Add…', { exact: true }).first().click();
+  await page.waitForSelector('.docshelf-project-picker');
+  assert.equal(await page.locator('.docshelf-project-picker [data-docshelf-project]').first().getAttribute('data-docshelf-project'), 'watched-documents', 'The selected folder supplies a useful default project.');
+  await page.evaluate(() => app.plugins.getPlugin('docshelf').showAdd());
+  assert.equal(await page.evaluate(() => window.docshelfPickerTest.calls.length), 2, 'Repeated Add commands must not open another Finder while choosing a project.');
+  await page.getByRole('textbox', { name: 'Project', exact: true }).press('Escape');
+  assert.equal(await page.locator('.docshelf-project-picker').count(), 0);
+  assert.deepEqual(JSON.parse(await readFile(shelfPath, 'utf8')), baseline, 'Cancelling project selection must not register selected documents.');
+
+  await page.evaluate(paths => { window.docshelfPickerTest.paths = paths; }, [directory, loose]);
   await page.getByLabel('Add…', { exact: true }).first().click();
   await chooseProject();
-  await poll(() => page.evaluate(count => app.plugins.getPlugin('docshelf').catalog.artifacts.length === count && !app.plugins.getPlugin('docshelf').pickingSources, baseline.artifacts.length + 3), 'Mixed picker selection was not added immediately.');
-  assert.equal(await page.locator('.docshelf-add, .docshelf-project-picker').count(), 0, 'Adding from the picker must not open a second window.');
+  await poll(() => page.evaluate(count => app.plugins.getPlugin('docshelf').catalog.artifacts.length === count && !app.plugins.getPlugin('docshelf').pickingSources, baseline.artifacts.length + 3), 'Mixed picker selection was not added after selecting a project.');
+  assert.equal(await page.locator('.docshelf-add, .docshelf-project-picker').count(), 0, 'Adding must close project selection.');
   const saved = JSON.parse(await readFile(shelfPath, 'utf8'));
   assert.equal(saved.directories[0].project, 'Watched project');
   assert.equal(saved.artifacts.find(entry => entry.source.endsWith('loose-document.md')).project, 'Watched project');
@@ -91,17 +93,18 @@ export async function testDirectories({ page, poll, workspace, shelfPath }) {
   await page.locator('.docshelf-item').filter({ hasText: 'Folder first' }).click({ button: 'right' });
   assert.deepEqual(await page.locator('.menu-item').filter({ hasText: /^Move (up|down)$/ }).evaluateAll(items => items.map(item => item.classList.contains('is-disabled'))), [true, true]);
   await page.keyboard.press('Escape');
+  await page.evaluate(folder => { window.docshelfPickerTest.paths = [folder]; }, directory);
   await page.getByLabel('Add…', { exact: true }).first().click();
-  await chooseProject();
-  await poll(() => page.evaluate(() => !app.plugins.getPlugin('docshelf').pickingSources), 'Repeated selection did not finish.');
-  assert.deepEqual(JSON.parse(await readFile(shelfPath, 'utf8')), saved, 'Repeated selections must not duplicate registrations.');
+  await page.waitForSelector('.docshelf-project-picker');
+  assert.equal(await page.locator('.docshelf-project-picker [data-docshelf-project]').first().getAttribute('data-docshelf-project'), 'Watched project', 'Suggest the existing project for a watched folder.');
+  await page.getByRole('textbox', { name: 'Project', exact: true }).press('Enter');
+  await poll(() => page.evaluate(() => !app.plugins.getPlugin('docshelf').pickingSources && !app.plugins.getPlugin('docshelf').projectPicker), 'Repeated selection did not finish.');
+  assert.deepEqual(JSON.parse(await readFile(shelfPath, 'utf8')), saved, 'Accepting the default must not duplicate registrations.');
 
   await page.evaluate(() => { window.docshelfPickerTest.paths = []; });
   await page.getByLabel('Add…', { exact: true }).first().click();
-  await page.getByRole('textbox', { name: 'Project', exact: true }).fill('Watched');
-  await page.getByRole('textbox', { name: 'Project', exact: true }).press('Enter');
-  await poll(() => page.evaluate(() => !app.plugins.getPlugin('docshelf').pickingSources), 'Typed project selection did not finish.');
-  assert.equal(await page.evaluate(() => window.docshelfPickerTest.calls.at(-1).options.title), 'Add to DocShelf: Watched');
+  await poll(() => page.evaluate(() => !app.plugins.getPlugin('docshelf').pickingSources), 'Empty picker did not finish.');
+  assert.equal(await page.locator('.docshelf-project-picker').count(), 0, 'An empty selection must not open the project picker.');
   assert.deepEqual(JSON.parse(await readFile(shelfPath, 'utf8')), saved, 'An empty picker must leave the shelf unchanged.');
 
   const contextual = path.join(workspace, 'context-document.md');
