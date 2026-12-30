@@ -418,7 +418,8 @@ try {
   await poll(() => page.evaluate(() => !app.plugins.getPlugin('docshelf').pickingSources && app.plugins.getPlugin('docshelf').catalog.artifacts.some(a => a.route === 'fresh/intro.html')), 'A selected index did not create and populate the fresh local shelf.');
   assert.equal(await page.locator('.docshelf-project-picker').count(), 0);
   assert.equal(await page.evaluate(() => window.docshelfEmptyChooser.approvals.length), 1);
-  assert.equal(await page.evaluate(() => window.docshelfEmptyChooser.approvals[0].detail), freshRepo);
+  assert.equal(await page.evaluate(() => window.docshelfEmptyChooser.approvals[0].detail), `${freshRepo}\n\nHTML reports may run scripts.`);
+  assert.equal(await page.evaluate(() => window.docshelfEmptyChooser.approvals[0].message), 'Trust this repository and its future updates?');
   assert.deepEqual(JSON.parse(await readFile(freshShelf, 'utf8')).trustedRepositories.map(item => item.path), [freshRepo]);
   assert.equal(await readFile(freshIndex, 'utf8'), freshManifest);
   assert.equal(await page.locator('.docshelf-empty-shelf').count(), 0);

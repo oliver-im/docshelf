@@ -318,5 +318,5 @@ MIT. URL and line-range helpers are shared with the web app through `@docshelf/c
 See the repository [security policy](../../SECURITY.md) and
 [plugin architecture](docs/architecture.md) for the file-access boundaries.
 
-[obsidian-download]: https://github.com/oliver-im/docshelf/releases/download/0.14.3/docshelf-0.14.3.zip
-[obsidian-release]: https://github.com/oliver-im/docshelf/releases/tag/0.14.3
+[obsidian-download]: https://github.com/oliver-im/docshelf/releases/download/0.14.4/docshelf-0.14.4.zip
+[obsidian-release]: https://github.com/oliver-im/docshelf/releases/tag/0.14.4

@@ -625,8 +625,8 @@ export default class DocShelfPlugin extends Plugin {
     const preview = await prepareTrust(options);
     checkSettings();
     if (!await confirmRepository(preview.root, exact ? 'Attach repository' : 'Trust folder', exact
-      ? 'Load only this repository’s docshelf.json and future updates? HTML may run scripts. Add and Remove can change this index.'
-      : 'DocShelf will load docshelf.json from all current and future direct child folders. HTML may run scripts. Add and Remove can change those indexes. Only trust a workspace you control.')) return;
+      ? 'Trust this repository and its future updates?'
+      : 'DocShelf will load docshelf.json from all current and future direct child folders. HTML may run scripts. Add and Remove can change those indexes. Only trust a workspace you control.', exact ? 'HTML reports may run scripts.' : undefined)) return;
     await trustRepositoryRoot(options, preview.revision, async () => { checkSettings(); });
     await this.refresh();
     if (!this.disposed) new Notice(this.error || (exact ? 'Repository attached to the local shelf.' : 'Trusted repository root saved to the local shelf.'));
