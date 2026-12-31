@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 export async function testReportReferences({ page, poll, guest, reportStatus, selectReport, reportPoint, copied }) {
   const label = () => reportStatus.locator('.docshelf-reference-label').textContent();
   const copy = async expected => {
-    await page.evaluate(() => require('electron').clipboard.writeText('reference-test'));
+    await page.evaluate(() => require('@electron/remote').clipboard.writeText('reference-test'));
     await page.locator('.view-action[aria-label="Copy source reference"]:visible').dispatchEvent('click');
     await poll(async () => await copied() === expected, `Expected the copied report reference to be ${expected}.`);
   };
@@ -63,7 +63,7 @@ export async function testReportReferences({ page, poll, guest, reportStatus, se
       const box = host.getBoundingClientRect();
       return [box.x + box.width / 2, box.y + box.height / 2];
     })()`);
-    await page.evaluate(() => require('electron').clipboard.writeText('reference-test'));
+    await page.evaluate(() => require('@electron/remote').clipboard.writeText('reference-test'));
     const copyFrame = await page.locator('webview.docshelf-webview').boundingBox();
     await page.mouse.click(copyFrame.x + copyPoint[0], copyFrame.y + copyPoint[1]);
     await poll(async () => await copied() === 'report.html:14', 'The copy button used a cached reference while a selection update was pending.');
@@ -92,7 +92,7 @@ export async function testReportReferences({ page, poll, guest, reportStatus, se
       }, true);
       return [x, y];
     })()`);
-      await page.evaluate(() => require('electron').clipboard.writeText('reference-test'));
+      await page.evaluate(() => require('@electron/remote').clipboard.writeText('reference-test'));
       const frame = await page.locator('webview.docshelf-webview').boundingBox();
       await page.mouse.click(frame.x + target[0], frame.y + target[1]);
       await poll(() => guest('window.referenceTestClicks === 1'), 'The tampering check did not hit the relocated copy button.');

@@ -218,6 +218,7 @@ async function testAttachment({ page, poll, workspace, shelfPath, original }) {
   const approved = JSON.parse(await readFile(shelfPath, 'utf8'));
   assert.deepEqual(approved.trustedRepositories.map(item => item.path), [repo]);
   assert.equal(approved.trustedRepositoryRoots, undefined);
+  if (process.platform === 'darwin') assert.match(approved.trustedRepositories[0].identity, /^volume:[A-F0-9-]{36}:/);
   assert.deepEqual(await identities(), before);
   await writeFile(shelfPath, JSON.stringify({ ...approved, artifacts: local.artifacts }));
   await poll(() => page.evaluate(() => {
