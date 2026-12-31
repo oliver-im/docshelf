@@ -632,7 +632,12 @@ try {
   await page.mouse.click(copyX, copyY, { button: 'right' });
   await page.locator('.menu .menu-item').filter({ hasText: /^Copy$/ }).click();
   await poll(async () => /^Ready for a closer look\./.test(await page.evaluate(() => require('@electron/remote').clipboard.readText())), 'The report menu did not copy the selected text.');
-  const copiedHtml = await page.evaluate(() => require('@electron/remote').clipboard.readHTML());
+  const copiedHtml = await page.evaluate(async () => {
+    const { clipboard } = require('@electron/remote');
+    if (clipboard.readHTML) return clipboard.readHTML();
+    const [item] = await clipboard.read();
+    return (await item.getType('text/html')).text();
+  });
   assert.match(copiedHtml, /<h1[^>]*>Ready for a closer look\.<\/h1>/);
   assert.doesNotMatch(copiedHtml, /data-docshelf-lines/);
   assert.deepEqual(await copyReportReference('h1', 40), { label: 'Source lines 13–14', highlighted: ['h1', '.intro'], copied: 'report.html:13-14' });
