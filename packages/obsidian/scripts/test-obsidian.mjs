@@ -510,13 +510,13 @@ try {
     view.editor.setSelection({ line: 6, ch: 0 }, { line: 8, ch: view.editor.getLine(8).length });
   });
   assert.equal(await page.evaluate(() => app.commands.executeCommandById('docshelf:copy-link')), true);
-  const permalink = await page.evaluate(() => require('electron').clipboard.readText());
+  const permalink = await page.evaluate(() => require('@electron/remote').clipboard.readText());
   const params = new URL(permalink).searchParams;
   assert.equal(params.get('source'), shelf.artifacts[0].source);
   assert.equal(params.get('lines'), '7-9');
   assert.equal(params.has('path'), false);
   await page.evaluate(() => app.commands.executeCommandById('docshelf:copy-reference'));
-  assert.match(await page.evaluate(() => require('electron').clipboard.readText()), /guide\.md:7-9$/);
+  assert.match(await page.evaluate(() => require('@electron/remote').clipboard.readText()), /guide\.md:7-9$/);
   await page.evaluate(async () => {
     const plugin = app.plugins.getPlugin('docshelf');
     await plugin.openArtifact(plugin.catalog.artifacts[0], { start: 1, end: 1 });
@@ -572,7 +572,7 @@ try {
   };
   // The highlight tints its blocks with an inset shadow; the fixture has none of its own.
   const highlighted = () => inReportWorld(`return ['h1', '.intro', 'section'].filter(selector => getComputedStyle(document.querySelector(selector)).boxShadow.includes('inset'));`);
-  const copied = async () => (await page.evaluate(() => require('electron').clipboard.readText())).split('/').at(-1);
+  const copied = async () => (await page.evaluate(() => require('@electron/remote').clipboard.readText())).split('/').at(-1);
   const reportLabel = () => reportStatus.locator('.docshelf-reference-label').textContent();
   // Collapsing the report's selection clears its reference.
   const resetReport = async () => {
@@ -619,7 +619,7 @@ try {
   assert.ok(copyLeft + copyWidth <= headingLeft, 'The copy button must sit left of the selection.');
   assert.ok(copyTop + copyHeight / 2 >= headingGlyphTop && copyTop + copyHeight / 2 <= headingGlyphBottom, 'The copy button must sit beside the first selected line.');
   const copyFrame = await page.locator('webview.docshelf-webview').boundingBox();
-  await page.evaluate(() => require('electron').clipboard.writeText(''));
+  await page.evaluate(() => require('@electron/remote').clipboard.writeText(''));
   await page.mouse.click(copyFrame.x + copyLeft + copyWidth / 2, copyFrame.y + copyTop + copyHeight / 2);
   await poll(async () => await copied() === 'report.html:13-14', 'The copy button did not copy the selected report lines.');
   assert.equal(await reportLabel(), 'Source lines 13–14');
@@ -631,8 +631,8 @@ try {
   const [copyX, copyY] = await reportPoint('h1', 40);
   await page.mouse.click(copyX, copyY, { button: 'right' });
   await page.locator('.menu .menu-item').filter({ hasText: /^Copy$/ }).click();
-  await poll(async () => /^Ready for a closer look\./.test(await page.evaluate(() => require('electron').clipboard.readText())), 'The report menu did not copy the selected text.');
-  const copiedHtml = await page.evaluate(() => require('electron').clipboard.readHTML());
+  await poll(async () => /^Ready for a closer look\./.test(await page.evaluate(() => require('@electron/remote').clipboard.readText())), 'The report menu did not copy the selected text.');
+  const copiedHtml = await page.evaluate(() => require('@electron/remote').clipboard.readHTML());
   assert.match(copiedHtml, /<h1[^>]*>Ready for a closer look\.<\/h1>/);
   assert.doesNotMatch(copiedHtml, /data-docshelf-lines/);
   assert.deepEqual(await copyReportReference('h1', 40), { label: 'Source lines 13–14', highlighted: ['h1', '.intro'], copied: 'report.html:13-14' });

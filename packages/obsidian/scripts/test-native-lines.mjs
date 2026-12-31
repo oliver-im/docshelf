@@ -62,9 +62,9 @@ export async function testNativeLines({ page, poll, workspace }) {
   assert.equal(await line(7).getAttribute('aria-pressed'), 'true');
   assert.equal(await line(9).getAttribute('aria-pressed'), 'true');
   await page.evaluate(() => app.commands.executeCommandById('docshelf:copy-reference'));
-  assert.match(await page.evaluate(() => require('electron').clipboard.readText()), /guide\.md:7-9$/);
+  assert.match(await page.evaluate(() => require('@electron/remote').clipboard.readText()), /guide\.md:7-9$/);
   await page.evaluate(() => app.commands.executeCommandById('docshelf:copy-link'));
-  assert.equal(new URL(await page.evaluate(() => require('electron').clipboard.readText())).searchParams.get('lines'), '7-9');
+  assert.equal(new URL(await page.evaluate(() => require('@electron/remote').clipboard.readText())).searchParams.get('lines'), '7-9');
   assert.equal(await readFile(file, 'utf8'), original, 'Review controls must not change source bytes.');
   await page.screenshot({ path: '.local/runtime/native-source-lines.png' });
 
@@ -72,12 +72,12 @@ export async function testNativeLines({ page, poll, workspace }) {
   await expectReferenceMenu('7-9');
   assert.deepEqual(await page.evaluate(() => app.plugins.getPlugin('docshelf').nativeViews()[0].editor.listSelections()), before, 'A reference menu must not move the editing cursor.');
   await page.getByText('Copy source reference', { exact: true }).click();
-  assert.match(await page.evaluate(() => require('electron').clipboard.readText()), /guide\.md:7-9$/);
+  assert.match(await page.evaluate(() => require('@electron/remote').clipboard.readText()), /guide\.md:7-9$/);
   const textBox = await lastText.boundingBox(), band = await highlight.boundingBox();
   await page.mouse.click(band.x + band.width - 3, textBox.y + textBox.height / 2, { button: 'right' });
   await expectReferenceMenu('7-9');
   await page.getByText('Copy DocShelf link', { exact: true }).click();
-  assert.equal(new URL(await page.evaluate(() => require('electron').clipboard.readText())).searchParams.get('lines'), '7-9');
+  assert.equal(new URL(await page.evaluate(() => require('@electron/remote').clipboard.readText())).searchParams.get('lines'), '7-9');
 
   // Exercise the actual reveal path without opening Finder from the test vault.
   await page.evaluate(() => {
@@ -93,10 +93,10 @@ export async function testNativeLines({ page, poll, workspace }) {
       await expectReferenceMenu(expected);
       const copiedRange = number === 7 ? '7-9' : '10';
       await page.locator('.menu').getByText('Copy source reference', { exact: true }).click();
-      assert.equal(await page.evaluate(() => require('electron').clipboard.readText()), `${file}:${copiedRange}`);
+      assert.equal(await page.evaluate(() => require('@electron/remote').clipboard.readText()), `${file}:${copiedRange}`);
       await line(number).click({ button: 'right' });
       await page.locator('.menu').getByText('Copy DocShelf link', { exact: true }).click();
-      assert.equal(new URL(await page.evaluate(() => require('electron').clipboard.readText())).searchParams.get('lines'), copiedRange);
+      assert.equal(new URL(await page.evaluate(() => require('@electron/remote').clipboard.readText())).searchParams.get('lines'), copiedRange);
       await line(number).click({ button: 'right' });
       await expectReferenceMenu(expected);
       assert.deepEqual(await page.evaluate(() => app.plugins.getPlugin('docshelf').nativeViews()[0].editor.listSelections()), before);
@@ -199,7 +199,7 @@ export async function testNativeLines({ page, poll, workspace }) {
   await line(17).click({ button: 'right' });
   await expectReferenceMenu(undefined);
   await page.locator('.menu').getByText('Copy DocShelf link', { exact: true }).click();
-  assert.equal(new URL(await page.evaluate(() => require('electron').clipboard.readText())).searchParams.get('lines'), '17-20');
+  assert.equal(new URL(await page.evaluate(() => require('@electron/remote').clipboard.readText())).searchParams.get('lines'), '17-20');
   assert.equal(await reference(), undefined, 'Copying an unselected block must not create a highlight.');
   await line(17).click();
   assert.equal(await reference(), '17-20');
@@ -210,7 +210,7 @@ export async function testNativeLines({ page, poll, workspace }) {
   await highlight.waitFor({ state: 'detached' });
   await line(17).click();
   await page.evaluate(() => app.commands.executeCommandById('docshelf:copy-reference'));
-  assert.match(await page.evaluate(() => require('electron').clipboard.readText()), /guide\.md:17-20$/);
+  assert.match(await page.evaluate(() => require('@electron/remote').clipboard.readText()), /guide\.md:17-20$/);
   const table = page.locator('.docshelf-native table');
   await covers(table);
   await page.screenshot({ path: '.local/runtime/native-table-reference.png' });
