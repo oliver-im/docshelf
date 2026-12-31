@@ -9,7 +9,8 @@ import { repositoryPath, validateRepositoryEntry } from '@docshelf/core/reposito
 import { checkedPath, digest, expandShelf, normalizedSource, portable, regularDocument, shelfConfig, slug, titleFor, unavailable, within } from './expansion.mjs';
 export { checkedPath, digest, expandShelf, outsideWorkspace, shelfConfig, within } from './expansion.mjs';
 
-import { assertSnapshot, directoryIdentity, expandCatalog, hasTrust, inventory, readManifest, repositoryFor, repositoryTarget, routeConflict, sourceIdentity, trustedRoots } from './repositories.mjs';
+import { attachmentIdentity, directoryIdentity, matchesAttachment } from './directory-identity.mjs';
+import { assertSnapshot, expandCatalog, hasTrust, inventory, readManifest, repositoryFor, repositoryTarget, routeConflict, sourceIdentity, trustedRoots } from './repositories.mjs';
 import { additionOwner, checkChanges, openRegistrations, projectIndexes, readRegistration, selectOwner } from './ownership.mjs';
 
 /** @typedef {{ project: string, source: string, sourcePath: string, canonicalPath?: string }} PlacedDirectory */
@@ -65,16 +66,19 @@ export async function prepareTrust({ shelfPath, roots, root, exact = false }) {
   // Validate the scope before touching the supplied path. Never promote an
   // attached repository to a discovery parent.
   if (typeof root !== 'string') throw new Error('Choose an absolute folder path.');
-  const previous = trustedRoots(parsed, shelfPath, roots, shelfFile, root);
-  const selected = previous.candidate;
+  // Renew only an explicitly selected, previously attached path. Validate
+  // the original shelf first and keep the complete baseline in the review.
+  const previous = trustedRoots(parsed, shelfPath, roots, shelfFile);
+  const remaining = exact ? previous.attached.filter(item => item.path !== root) : previous.attached;
+  const { candidate: selected } = trustedRoots({ ...parsed, trustedRepositories: remaining }, shelfPath, roots, shelfFile, root);
   if (await checkedPath(selected, roots) !== selected) throw new Error('Choose a real folder without symbolic links.');
   const info = await stat(selected, { bigint: true });
   if (!info.isDirectory()) throw new Error('Choose a trusted directory.');
   const identity = directoryIdentity(info);
   let manifest;
   if (exact) {
-    const attached = [{ path: selected, identity }];
-    config.trustedRepositories = [...previous.attached, ...attached];
+    const attached = [{ path: selected, identity: await attachmentIdentity(selected, info) }];
+    config.trustedRepositories = [...remaining, ...attached];
     manifest = async () => {
       const state = await inventory({ roots: [], attached });
       if (!state.files.length) throw new Error('Choose a repository with an existing docshelf.json.');
@@ -462,7 +466,7 @@ export function assertRegisteredSource(shelfPath, artifact, roots) {
     const trusted = trustedRoots(config, shelfPath, roots, realpathSync(shelfPath));
     const exact = trusted.attached.find(item => item.path === base);
     if (repositoryFor(trusted, artifact.sourcePath) !== base || path.basename(file) !== 'docshelf.json' ||
-        exact && directoryIdentity(lstatSync(base, { bigint: true })) !== exact.identity ||
+        exact && !matchesAttachment(lstatSync(base, { bigint: true }), exact.identity) ||
         realpathSync(file) !== file || !within(base, artifact.sourcePath) || realpathSync(artifact.sourcePath) !== artifact.sourcePath) {
       throw new Error('This repository source is no longer trusted.');
     }

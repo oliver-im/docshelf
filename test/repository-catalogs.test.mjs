@@ -7,6 +7,7 @@ import test from 'node:test';
 import { tsImport } from 'tsx/esm/api';
 import { createRegistrationHandler } from '../scripts/registration.mjs';
 import { SourceWatcher } from '../scripts/source-watcher.mjs';
+import { directoryIdentity, matchesAttachment } from '../packages/local/directory-identity.mjs';
 import { prepareCreation } from '../packages/local/ownership.mjs';
 import { assertRegisteredSource, commitAddition, documentLayout, findRegisteredFile, prepareAddition, prepareRemoval, removeFromShelf } from '../packages/local/shelf.mjs';
 import { isolatedArtifacts } from './helpers/isolated-artifacts.mjs';
@@ -302,6 +303,45 @@ test('a replaced temporary file cannot become the repository index', async t => 
     await symlink(file, temporary);
   }), /changed|replaced/);
   assert.equal(await readFile(index, 'utf8'), original);
+});
+
+test('volume approvals survive device renumbering while live stamps and legacy approvals stay device-bound', () => {
+  const info = { dev: 10n, ino: 42n, birthtimeNs: 123n };
+  const rebooted = { ...info, dev: 11n };
+  const uuid = '12345678-1234-1234-1234-123456789ABC';
+  const saved = directoryIdentity(info, uuid);
+  assert.equal(directoryIdentity(rebooted, uuid), saved);
+  assert.notEqual(directoryIdentity(rebooted, uuid.replace('A', 'B')), saved);
+  assert.notEqual(directoryIdentity({ ...info, ino: 43n }, uuid), saved);
+  assert.notEqual(directoryIdentity({ ...info, birthtimeNs: 124n }, uuid), saved);
+  assert.equal(matchesAttachment(info, saved), false, 'A volume approval requires a verified volume.');
+  assert.equal(matchesAttachment(info, directoryIdentity(info)), true);
+  assert.equal(matchesAttachment(rebooted, directoryIdentity(info)), false);
+});
+
+test('a stale exact approval can be renewed only after reviewing the current index', async t => {
+  const { repo, root, register, both, shelfPath, index, options } = await setup(t, false);
+  const info = await fs.stat(repo, { bigint: true });
+  const local = await json(shelfPath);
+  const stale = { path: repo, identity: directoryIdentity({ ...info, dev: info.dev + 1n }) };
+  const other = { path: path.join(root, 'offline'), identity: '1:2:3' };
+  await save(shelfPath, { ...local, trustedRepositories: [stale, other] });
+  assert.deepEqual((await both()).routes, ['local.html']);
+  const preview = () => register({ action: 'trust-preview', root: repo, exact: true });
+  const approve = revision => register({ action: 'trust', root: repo, exact: true, revision });
+  const first = await preview();
+  assert.deepEqual((await json(shelfPath)).trustedRepositories, [stale, other]);
+  await assert.rejects(register({ action: 'trust-preview', root: repo }), /overlap/);
+  await fs.appendFile(index, '\n');
+  await assert.rejects(approve(first.revision), /changed/);
+  await approve((await preview()).revision);
+  const updated = await json(shelfPath);
+  assert.equal(updated.trustedRepositories.length, 2);
+  assert.deepEqual(updated.trustedRepositories.find(item => item.path === other.path), other);
+  assert.deepEqual(updated.artifacts, local.artifacts);
+  const { routes, plugin } = await both();
+  assert.deepEqual(routes, ['local.html', 'example/report.html']);
+  assertRegisteredSource(shelfPath, plugin.artifacts[1], options.roots);
 });
 
 test('attaching one directory binds approval to its index and excludes siblings, descendants and replacements', async t => {

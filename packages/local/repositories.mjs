@@ -2,6 +2,7 @@
 // or grant access to another directory, even through a missing path or a link.
 import { constants, lstatSync, opendirSync, realpathSync } from 'node:fs';
 import { lstat, open, opendir, realpath } from 'node:fs/promises';
+import { attachmentIdentity, directoryIdentity, matchesAttachment } from './directory-identity.mjs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { excludedPath } from '@docshelf/core/directories';
@@ -20,10 +21,6 @@ function label(file) {
 
 export function hasTrust(config) {
   return config.trustedRepositoryRoots !== undefined || config.trustedRepositories !== undefined;
-}
-
-export function directoryIdentity(info) {
-  return [info.dev, info.ino, info.birthtimeNs].join(':');
 }
 
 export function trustedRoots(config, shelfPath, roots, localFile, candidate = undefined) {
@@ -78,7 +75,10 @@ export async function inventory({ roots, attached }) {
     const file = path.join(base, 'docshelf.json');
     try {
       const directory = await directDirectory(base);
-      if (identity && directoryIdentity(directory) !== identity) throw new Error('The attached directory was replaced. Remove its approval and attach the new repository.');
+      if (identity) {
+        const current = identity.startsWith('volume:') ? await attachmentIdentity(base, directory) : directoryIdentity(directory);
+        if (current !== identity) throw new Error('Cannot verify the attached directory. Check the folder and attach it again.');
+      }
       const info = await lstat(file, { bigint: true });
       if (files.length >= MAX_REPOSITORIES) { warnings.push('At most 64 repository indexes are supported.'); return false; }
       files.push({ file, stamp: stamp(directory, info) });
@@ -353,7 +353,7 @@ export function assertSnapshot(artifact, ownerOnly = false) {
   for (const item of snapshot.attached) {
     if (!expected.has(path.join(item.path, 'docshelf.json'))) {
       const info = lstatSync(item.path, { bigint: true, throwIfNoEntry: false });
-      if (info && directoryIdentity(info) === item.identity) check(item.path);
+      if (info && matchesAttachment(info, item.identity)) check(item.path);
     }
   }
   for (const root of snapshot.roots) {

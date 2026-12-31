@@ -15,6 +15,8 @@ Use this option when the repository has unrelated neighbors. The local shelf sto
 
 Use a real directory and a regular index file. Approval and registration previews expire if the index changes, even when another file with identical contents replaces it. After approval, Git can atomically replace the index inside the same directory. A symbolic link or a different directory at the same path cannot inherit approval. To disconnect, remove its object from the local `trustedRepositories` array. After a move or a fresh clone, remove the old approval and attach the new location.
 
+On macOS, new attachments use the volume UUID, directory inode and creation time when available. DocShelf uses the system stat and diskutil tools to identify the volume. Older approvals and filesystems without a volume UUID use the device number, which can change at restart. If DocShelf cannot verify an attachment, check the directory and its index, then choose **Attach one repository** again to renew that path. A preview alone leaves the approval unchanged. Update both apps before sharing a shelf with UUID approvals. Older versions cannot verify them.
+
 ## Optional automatic discovery under a dedicated parent
 
 **Only choose a dedicated folder where you trust every current and future child.** HTML may run scripts and contact remote services. Anyone who can change a repository, including through a branch switch or a pull, can change its registrations. Even a child without a `.git` directory can supply an index. Keep untrusted downloads, forks and checkouts elsewhere.
